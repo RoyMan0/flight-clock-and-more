@@ -107,11 +107,53 @@ HAT_PWM_ENABLED=false
 mkdir -p /etc/NetworkManager/dnsmasq-shared.d
 chown "${INSTALL_USER}:${INSTALL_USER}" /etc/NetworkManager/dnsmasq-shared.d
 
+# ── Phase 1d: Stop any old clock so only one instance ever runs ──
+# The original c0wsaysmoo install runs its-a-plane.py from a *user* systemd
+# service (and some setups use cron @reboot or rc.local). Left in place it
+# starts alongside the new system service on every boot.
+info "Phase 1d: Stopping any old clock processes…"
+_user_env=(sudo -u "$INSTALL_USER" XDG_RUNTIME_DIR="/run/user/${INSTALL_UID}")
+for _unit in its-a-plane.service; do
+    "${_user_env[@]}" systemctl --user disable --now "$_unit" >/dev/null 2>&1 || true
+done
+for _f in "${INSTALL_HOME}/.config/systemd/user/its-a-plane.service" \
+          "${INSTALL_HOME}/.config/systemd/user/default.target.wants/its-a-plane.service"; do
+    if [[ -e "$_f" || -L "$_f" ]]; then
+        rm -f "$_f"
+        info "  Removed old user service: $_f"
+    fi
+done
+"${_user_env[@]}" systemctl --user daemon-reload >/dev/null 2>&1 || true
+systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+
+_cron=$(crontab -u "$INSTALL_USER" -l 2>/dev/null || true)
+if echo "$_cron" | grep -q "its-a-plane.py"; then
+    echo "$_cron" | grep -v "its-a-plane.py" | crontab -u "$INSTALL_USER" -
+    info "  Removed old crontab entries that launched its-a-plane.py"
+fi
+if [[ -f /etc/rc.local ]] && grep -q "its-a-plane" /etc/rc.local; then
+    sed -i '/its-a-plane/d' /etc/rc.local
+    info "  Removed its-a-plane lines from /etc/rc.local"
+fi
+pkill -f "its-a-plane.py" 2>/dev/null || true
+pkill -f "${REPO_DIR}/main.py" 2>/dev/null || true
+success "No old clock processes running"
+
 # ── Phase 2: Clone / update repo ──────────────────────────────────
 info "Phase 2: Setting up repository…"
+_norm_url() { echo "$1" | tr 'A-Z' 'a-z' | sed -e 's|\.git$||' -e 's|/$||' -e 's|^git@github.com:|https://github.com/|'; }
 if [[ -d "${REPO_DIR}/.git" ]]; then
-    info "  Repo already present — pulling latest…"
-    sudo -u "$INSTALL_USER" git -C "$REPO_DIR" pull --ff-only || warn "  git pull failed (local changes?)"
+    _origin=$(sudo -u "$INSTALL_USER" git -C "$REPO_DIR" remote get-url origin 2>/dev/null || true)
+    if [[ "$(_norm_url "$_origin")" != "$(_norm_url "$REPO_URL")" ]]; then
+        # e.g. the original c0wsaysmoo/plane-tracker-rgb-pi clone: back it up so
+        # Phase 5b can migrate its config.py, then clone this project fresh.
+        warn "  $REPO_DIR is a clone of ${_origin:-another repo} — backing it up and cloning fresh…"
+        mv "$REPO_DIR" "${REPO_DIR}.bak.$(date +%Y%m%d%H%M%S)"
+        sudo -u "$INSTALL_USER" git clone "$REPO_URL" "$REPO_DIR"
+    else
+        info "  Repo already present — pulling latest…"
+        sudo -u "$INSTALL_USER" git -C "$REPO_DIR" pull --ff-only || warn "  git pull failed (local changes?)"
+    fi
 elif [[ -d "$REPO_DIR" ]]; then
     warn "  $REPO_DIR exists but is not a git repo — backing it up and cloning fresh…"
     mv "$REPO_DIR" "${REPO_DIR}.bak.$(date +%Y%m%d%H%M%S)"
@@ -276,9 +318,19 @@ old_config_py = os.path.join(backup_dir, 'config.py')
 if os.path.exists(old_config_py):
     print(f"  Detected old-format config.py")
     try:
+        # Read each top-level NAME = <literal> on its own, so one line we can't
+        # evaluate (an import, an expression) doesn't lose every other setting.
+        import ast
         ns = {}
         with open(old_config_py, encoding='utf-8') as f:
-            exec(f.read(), {"__builtins__": {}}, ns)
+            tree = ast.parse(f.read())
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                    and isinstance(node.targets[0], ast.Name):
+                try:
+                    ns[node.targets[0].id] = ast.literal_eval(node.value)
+                except Exception:
+                    pass
 
         loc  = cfg.setdefault('location', {})
         disp = cfg.setdefault('display', {})
@@ -290,8 +342,6 @@ if os.path.exists(old_config_py):
             loc['location_home'] = list(ns['LOCATION_HOME'])
             summary['location'] = True
             print(f"    Location: {list(ns['LOCATION_HOME'])}")
-        if 'TEMPERATURE_LOCATION' in ns:
-            loc['temperature_location'] = str(ns['TEMPERATURE_LOCATION'])
         if 'ZONE_HOME' in ns:
             loc['zone_home'] = dict(ns['ZONE_HOME'])
         if 'TEMPERATURE_UNITS' in ns:
@@ -395,6 +445,15 @@ if os.path.exists(old_sec_json):
         sec['flightaware_api_keys'] = old_sec['flightaware_api_keys']
         summary['flightaware_api_key'] = True
         print(f"    FlightAware API key: found")
+
+# Closest/farthest flight logs live in the repo root in both versions
+import shutil
+new_root = os.path.dirname(os.path.dirname(cfg_path))
+for name in ('close.txt', 'farthest.txt'):
+    src, dst = os.path.join(backup_dir, name), os.path.join(new_root, name)
+    if os.path.exists(src) and not os.path.exists(dst):
+        shutil.copy2(src, dst)
+        print(f"    Copied {name}")
 
 save_json(cfg_path, cfg)
 save_json(sec_path, sec)
@@ -557,13 +616,24 @@ with open(path, 'w') as f:
 PYEOF
 fi
 
+# ── Start the clock ──────────────────────────────────────────────
+info "Starting ${SERVICE_NAME}…"
+chown -R "${INSTALL_USER}:${INSTALL_USER}" "${CFG_DIR}"
+systemctl restart "$SERVICE_NAME" || warn "Service failed to start — check: journalctl -u ${SERVICE_NAME} -n 50"
+sleep 5
+_old=$(pgrep -fc "its-a-plane.py" || true)
+if [[ "${_old:-0}" -gt 0 ]]; then
+    warn "An old its-a-plane.py process is still running — something else launches it. Find it with:"
+    warn "  grep -rs its-a-plane.py /etc /home/${INSTALL_USER}/.config"
+fi
+
 # ── Done ──────────────────────────────────────────────────────────
 PI_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || echo "your-pi-ip")
 
 echo
 echo -e "${GREEN}${BOLD}Installation complete!${RESET}"
 echo
-echo    "  Start:         sudo systemctl start ${SERVICE_NAME}"
+echo    "  Restart:       sudo systemctl restart ${SERVICE_NAME}"
 echo    "  Status/logs:   journalctl -u ${SERVICE_NAME} -f"
 echo    "  Web dashboard: http://${PI_IP}:8080"
 echo    "  Dev mode:      ${VENV}/bin/python3 ${REPO_DIR}/main.py --no-hardware"
