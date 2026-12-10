@@ -17,6 +17,11 @@ workdammit.log
 .cache/
 data/
 flightaware_usage.json
+# Rewritten by the running clock (closest/farthest flight records and maps)
+close.txt
+farthest.txt
+web/static/maps/closest.html
+web/static/maps/farthest.html
 
 # Mac dev stub for rgbmatrix C extension (must NOT be deployed to Pi)
 rgbmatrix/

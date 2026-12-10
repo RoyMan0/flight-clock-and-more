@@ -44,8 +44,11 @@ AGENCIES = {
     "rtd": {
         "name": "Denver — RTD (bus & rail)",
         "provider": "gtfs_rt",
+        # Weekly schedule: RTD redirects this to an internal download host, so keep the public link
         "static_url": "https://www.rtd-denver.com/files/gtfs/google_transit.zip",
-        "rt_urls": ["https://www.rtd-denver.com/files/gtfs-rt/TripUpdate.pb"],
+        # Realtime (polled every refresh): the direct address. RTD moved it in late 2026, and
+        # the old www.rtd-denver.com link now goes through two redirects.
+        "rt_urls": ["https://open-data.rtd-denver.com/files/gtfs-rt/rtd/TripUpdate.pb"],
         "trip_map": True,
         "alias_set": "rtd",
     },

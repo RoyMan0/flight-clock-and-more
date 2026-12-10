@@ -1821,19 +1821,57 @@ def _install_requirements_then_restart(deps_changed: bool):
     subprocess.run(["sudo", "systemctl", "restart", "its-a-plane"])
 
 
+_RUNTIME_FILES = (".cache/iss.json", "close.txt", "farthest.txt",
+                  "web/static/maps/closest.html", "web/static/maps/farthest.html")
+
+
+def _set_aside_runtime_files() -> list:
+    """For each runtime file git still tracks: move our copy aside and restore the
+    committed one, so the pull that untracks them goes through. Returns the moved paths."""
+    kept = []
+    for rel in _RUNTIME_FILES:
+        path = os.path.join(BASE_DIR, rel)
+        tracked = subprocess.run(["git", "ls-files", "--error-unmatch", "--", rel], cwd=BASE_DIR,
+                                 capture_output=True, timeout=15).returncode == 0
+        if not tracked or not os.path.exists(path):
+            continue
+        try:
+            os.replace(path, path + ".keep")
+            subprocess.run(["git", "checkout", "-q", "--", rel], cwd=BASE_DIR, capture_output=True, timeout=15)
+            kept.append(path)
+        except Exception as e:
+            log.warning(f"[update] couldn't set aside {rel}: {e}")
+    return kept
+
+
+def _restore_runtime_files(kept: list):
+    for path in kept:
+        try:
+            os.replace(path + ".keep", path)
+        except Exception as e:
+            log.warning(f"[update] couldn't restore {path}: {e}")
+
+
 @api_bp.post("/system/update")
 def update_app():
     try:
         req_before = _requirements_hash()
-        # core.fileMode=false: install.sh chmods main.py, and a permission-only
-        # difference must not block the pull as a "local change"
-        result = subprocess.run(
-            ["git", "-c", "core.fileMode=false", "pull"],
-            cwd=BASE_DIR,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
+        # These used to be committed but the clock rewrites them, so git refused to
+        # pull the commit that stopped tracking them ("local changes"), and would
+        # delete them if it could. Move them aside, pull, then put them back.
+        kept = _set_aside_runtime_files()
+        try:
+            # core.fileMode=false: install.sh chmods main.py, and a permission-only
+            # difference must not block the pull as a "local change"
+            result = subprocess.run(
+                ["git", "-c", "core.fileMode=false", "pull"],
+                cwd=BASE_DIR,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        finally:
+            _restore_runtime_files(kept)
         output = result.stdout.strip()
         updated = output != "Already up to date."
         deps_changed = False
