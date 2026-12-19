@@ -108,34 +108,53 @@ mkdir -p /etc/NetworkManager/dnsmasq-shared.d
 chown "${INSTALL_USER}:${INSTALL_USER}" /etc/NetworkManager/dnsmasq-shared.d
 
 # ── Phase 1d: Stop any old clock so only one instance ever runs ──
-# The original c0wsaysmoo install runs its-a-plane.py from a *user* systemd
-# service (and some setups use cron @reboot or rc.local). Left in place it
-# starts alongside the new system service on every boot.
+# The original c0wsaysmoo install starts its-a-plane.py (the clock) and
+# web/app.py (its settings page, also on port 8080) from launchers with no
+# fixed name: system or user systemd units, cron @reboot, rc.local or desktop
+# autostart. Left in place they start alongside the new service on every
+# boot. Find them by what they run, not by what they're called.
 info "Phase 1d: Stopping any old clock processes…"
+_old_re='its-a-plane\.py|its-a-plane-python/web/app\.py'
 _user_env=(sudo -u "$INSTALL_USER" XDG_RUNTIME_DIR="/run/user/${INSTALL_UID}")
-for _unit in its-a-plane.service; do
-    "${_user_env[@]}" systemctl --user disable --now "$_unit" >/dev/null 2>&1 || true
-done
-for _f in "${INSTALL_HOME}/.config/systemd/user/its-a-plane.service" \
-          "${INSTALL_HOME}/.config/systemd/user/default.target.wants/its-a-plane.service"; do
-    if [[ -e "$_f" || -L "$_f" ]]; then
-        rm -f "$_f"
-        info "  Removed old user service: $_f"
+
+for _f in /etc/systemd/system/*.service "${INSTALL_HOME}"/.config/systemd/user/*.service; do
+    [[ -f "$_f" ]] || continue
+    grep -qE "^ExecStart=.*(${_old_re})" "$_f" || continue
+    _u=$(basename "$_f")
+    if [[ "$_f" == /etc/* ]]; then
+        systemctl disable --now "$_u" >/dev/null 2>&1 || true
+        find /etc/systemd/system -name "$_u" -type l -delete 2>/dev/null || true
+    else
+        "${_user_env[@]}" systemctl --user disable --now "$_u" >/dev/null 2>&1 || true
+        find "${INSTALL_HOME}/.config/systemd/user" -name "$_u" -type l -delete 2>/dev/null || true
     fi
+    rm -f "$_f"
+    info "  Removed old service: $_f"
 done
+systemctl daemon-reload >/dev/null 2>&1 || true
 "${_user_env[@]}" systemctl --user daemon-reload >/dev/null 2>&1 || true
 systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
 
-_cron=$(crontab -u "$INSTALL_USER" -l 2>/dev/null || true)
-if echo "$_cron" | grep -q "its-a-plane.py"; then
-    echo "$_cron" | grep -v "its-a-plane.py" | crontab -u "$INSTALL_USER" -
-    info "  Removed old crontab entries that launched its-a-plane.py"
+for _who in "$INSTALL_USER" root; do
+    _cron=$(crontab -u "$_who" -l 2>/dev/null || true)
+    if echo "$_cron" | grep -qE "$_old_re"; then
+        echo "$_cron" | grep -vE "$_old_re" | crontab -u "$_who" -
+        info "  Removed old launcher lines from ${_who}'s crontab"
+    fi
+done
+if [[ -f /etc/rc.local ]] && grep -qE "$_old_re" /etc/rc.local; then
+    sed -i -E "\#${_old_re}#d" /etc/rc.local
+    info "  Removed old launcher lines from /etc/rc.local"
 fi
-if [[ -f /etc/rc.local ]] && grep -q "its-a-plane" /etc/rc.local; then
-    sed -i '/its-a-plane/d' /etc/rc.local
-    info "  Removed its-a-plane lines from /etc/rc.local"
-fi
-pkill -f "its-a-plane.py" 2>/dev/null || true
+for _f in /etc/xdg/autostart/*.desktop "${INSTALL_HOME}"/.config/autostart/*.desktop; do
+    [[ -f "$_f" ]] && grep -qE "$_old_re" "$_f" && rm -f "$_f" && info "  Removed old autostart entry: $_f"
+done
+for _f in "${INSTALL_HOME}/.bashrc" "${INSTALL_HOME}/.profile"; do
+    [[ -f "$_f" ]] && grep -qE "$_old_re" "$_f" && warn "  $_f starts the old clock — remove those lines by hand"
+done
+
+pkill -f "$_old_re" 2>/dev/null || true
+pkill -f "its-a-plane-python/web/app.py" 2>/dev/null || true
 pkill -f "${REPO_DIR}/main.py" 2>/dev/null || true
 success "No old clock processes running"
 
@@ -621,10 +640,14 @@ info "Starting ${SERVICE_NAME}…"
 chown -R "${INSTALL_USER}:${INSTALL_USER}" "${CFG_DIR}"
 systemctl restart "$SERVICE_NAME" || warn "Service failed to start — check: journalctl -u ${SERVICE_NAME} -n 50"
 sleep 5
-_old=$(pgrep -fc "its-a-plane.py" || true)
-if [[ "${_old:-0}" -gt 0 ]]; then
-    warn "An old its-a-plane.py process is still running — something else launches it. Find it with:"
-    warn "  grep -rs its-a-plane.py /etc /home/${INSTALL_USER}/.config"
+for _pid in $(pgrep -f "$_old_re" || true); do
+    warn "Old clock process still running: $(tr '\0' ' ' < /proc/$_pid/cmdline 2>/dev/null)"
+    warn "  started by: $(tail -1 /proc/$_pid/cgroup 2>/dev/null)"
+done
+if pgrep -f "${REPO_DIR}/main.py" >/dev/null; then
+    success "Clock is running"
+else
+    warn "The clock isn't running — check: journalctl -u ${SERVICE_NAME} -n 50 --no-pager"
 fi
 
 # ── Done ──────────────────────────────────────────────────────────
