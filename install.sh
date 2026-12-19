@@ -115,21 +115,54 @@ chown "${INSTALL_USER}:${INSTALL_USER}" /etc/NetworkManager/dnsmasq-shared.d
 # boot. Find them by what they run, not by what they're called.
 info "Phase 1d: Stopping any old clock processes…"
 _old_re='its-a-plane\.py|its-a-plane-python/web/app\.py'
-_user_env=(sudo -u "$INSTALL_USER" XDG_RUNTIME_DIR="/run/user/${INSTALL_UID}")
+_user_env=(sudo -u "$INSTALL_USER" XDG_RUNTIME_DIR="/run/user/${INSTALL_UID}"
+           DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${INSTALL_UID}/bus")
+_sys_dirs=(/etc/systemd/system)
+_usr_dirs=(/etc/systemd/user "${INSTALL_HOME}/.config/systemd/user" "${INSTALL_HOME}/.local/share/systemd/user")
 
-for _f in /etc/systemd/system/*.service "${INSTALL_HOME}"/.config/systemd/user/*.service; do
-    [[ -f "$_f" ]] || continue
-    grep -qE "^ExecStart=.*(${_old_re})" "$_f" || continue
-    _u=$(basename "$_f")
-    if [[ "$_f" == /etc/* ]]; then
-        systemctl disable --now "$_u" >/dev/null 2>&1 || true
-        find /etc/systemd/system -name "$_u" -type l -delete 2>/dev/null || true
+# Disable a unit, delete its file wherever systemd loaded it from, and every
+# enable symlink of that name. scope = system | user.
+_drop_unit() {
+    local scope=$1 unit=$2 path=""
+    if [[ $scope == system ]]; then
+        path=$(systemctl show -p FragmentPath --value "$unit" 2>/dev/null || true)
+        systemctl disable --now "$unit" >/dev/null 2>&1 || true
+        find "${_sys_dirs[@]}" -name "$unit" -type l -delete 2>/dev/null || true
     else
-        "${_user_env[@]}" systemctl --user disable --now "$_u" >/dev/null 2>&1 || true
-        find "${INSTALL_HOME}/.config/systemd/user" -name "$_u" -type l -delete 2>/dev/null || true
+        path=$("${_user_env[@]}" systemctl --user show -p FragmentPath --value "$unit" 2>/dev/null || true)
+        "${_user_env[@]}" systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
+        systemctl --global disable "$unit" >/dev/null 2>&1 || true
+        find "${_usr_dirs[@]}" -name "$unit" -type l -delete 2>/dev/null || true
     fi
-    rm -f "$_f"
-    info "  Removed old service: $_f"
+    [[ -n "$path" && -f "$path" && "$path" != /usr/lib/* && "$path" != /lib/* ]] && rm -f "$path"
+    info "  Removed old ${scope} service ${unit}${path:+ ($path)}"
+}
+
+# 1) Ask each running old process which unit started it (catches any unit
+#    name, any file location, and units that run a wrapper script).
+declare -A _seen=()
+for _pid in $(pgrep -f "$_old_re" || true); do
+    _cg=$(tail -1 "/proc/$_pid/cgroup" 2>/dev/null || true)
+    _u=${_cg##*/}
+    [[ "$_u" == *.service && "$_u" != user@*.service && "$_u" != cron.service && "$_u" != rc-local.service ]] || continue
+    _scope=system; [[ "$_cg" == */user@*.service/* ]] && _scope=user
+    [[ -n "${_seen[$_scope/$_u]:-}" ]] && continue
+    _seen[$_scope/$_u]=1
+    _drop_unit "$_scope" "$_u"
+done
+# 2) Units not running right now: any unit file that runs the old code, plus
+#    user units named its-a-plane* (the system its-a-plane.service is the new one).
+for _d in "${_sys_dirs[@]}" "${_usr_dirs[@]}"; do
+    for _f in "$_d"/*.service; do
+        [[ -f "$_f" ]] || continue
+        _u=$(basename "$_f")
+        _scope=system; [[ " ${_usr_dirs[*]} " == *" $_d "* ]] && _scope=user
+        if grep -qE "^ExecStart=.*(${_old_re})" "$_f" || [[ $_scope == user && "$_u" == its-a-plane* ]]; then
+            [[ -n "${_seen[$_scope/$_u]:-}" ]] && continue
+            _seen[$_scope/$_u]=1
+            _drop_unit "$_scope" "$_u"
+        fi
+    done
 done
 systemctl daemon-reload >/dev/null 2>&1 || true
 "${_user_env[@]}" systemctl --user daemon-reload >/dev/null 2>&1 || true
