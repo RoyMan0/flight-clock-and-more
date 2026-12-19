@@ -60,6 +60,9 @@ echo
 
 # ── Phase 1: System packages ──────────────────────────────────────
 info "Phase 1: Installing system packages…"
+# An earlier run cut off mid-install (dropped SSH / Pi Connect tab) leaves dpkg
+# half-configured, and every apt-get call then refuses to run.
+DEBIAN_FRONTEND=noninteractive dpkg --configure -a || warn "dpkg --configure -a reported errors — continuing"
 apt-get update -q
 apt-get install -y -q \
     git \
