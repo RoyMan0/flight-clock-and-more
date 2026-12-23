@@ -66,7 +66,7 @@ The web page also has a live mirror of the panel, flight logs and maps (closest 
 | [Small CPU heatsink](https://www.adafruit.com/product/3084) | |
 | [2×20 stacking header](https://www.microcenter.com/product/480891/schmartboard-inc-schmartboard-inc-short-2x20-female-stackable-headers-qty-4) | Lifts the bonnet clear of the heatsink (not needed with the small heatsink above). |
 | M2.5 screws | To hold the bonnet on the Pi and the Pi in the case. |
-| Case | **[The Flight Clock case](#the-case)** (my own design, recommended). Other options: a 3D-printed case [designed by my friend Stephen](https://makerworld.com/en/models/3663960-flight-clock-and-more#profileId-4205478), or a case you build from wood or anything else. These cases could also work, though I haven't tried them: [Case 1](https://makerworld.com/en/models/1583919-led-matrix-64x32-w-esp32-m4-matrix-portal-housing?from=search#profileId-1667321) · [Case 2](https://makerworld.com/en/models/819892-tracker-clock-case-rgb-matrix#profileId-762764) · [Case 3](https://makerworld.com/en/models/1624408-led-matrix-frame?from=search) |
+| Case | **[The Flight Clock case](#the-case)** (my own design, recommended; [print files on Printables](https://www.printables.com/model/1973768-raspberry-pi-3-led-flight-clock-case)). Other options: a 3D-printed case [designed by my friend Stephen](https://makerworld.com/en/models/3663960-flight-clock-and-more#profileId-4205478), or a case you build from wood or anything else. These cases could also work, though I haven't tried them: [Case 1](https://makerworld.com/en/models/1583919-led-matrix-64x32-w-esp32-m4-matrix-portal-housing?from=search#profileId-1667321) · [Case 2](https://makerworld.com/en/models/819892-tracker-clock-case-rgb-matrix#profileId-762764) · [Case 3](https://makerworld.com/en/models/1624408-led-matrix-frame?from=search) |
 | Bluetooth speaker | Optional, for the plane and score sounds. |
 
 A soldering iron is only needed for the optional PWM bridge on the bonnet (GPIO 4 to 18), which makes the panel smoother. The Pi 3 looks fine without it.
@@ -74,6 +74,8 @@ A soldering iron is only needed for the optional PWM bridge on the bonnet (GPIO 
 ### The case
 
 I designed this case for the Flight Clock. The tinted acrylic sits flush in the front frame, two feet tilt the panel back slightly, and vent slots on the top and bottom keep the Pi cool. The base has screw holes for mounting. It prints in any colour; the photos show slate, black and burgundy.
+
+**[Download the print files on Printables](https://www.printables.com/model/1973768-raspberry-pi-3-led-flight-clock-case)**
 
 | | |
 |:---:|:---:|
