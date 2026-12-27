@@ -7,7 +7,7 @@ from threading import Thread, Lock
 import requests
 
 from plugins.base_plugin import BasePlugin
-from utilities import unknowns
+from utilities import overhead, unknowns
 from utilities.animator import Animator
 from utilities.flightstats import get_flight_info
 from utilities.opensky import get_flight_position
@@ -715,6 +715,9 @@ class SpecificFlightTrackerPlugin(BasePlugin):
         dep_delay_min = (actual_dep - sched_dep) / 60 if actual_dep and sched_dep else None
         arr_delay_min = (est_arr - sched_arr) / 60 if est_arr and sched_arr else None
 
+        if not self._airport_db:              # a new install: the list hadn't been downloaded at startup
+            overhead._load_airport_db()
+            self._airport_db = dict(overhead._airport_db)
         dep_coords = self._airport_db.get(dep_iata)
         arr_coords = self._airport_db.get(arr_iata)
 
