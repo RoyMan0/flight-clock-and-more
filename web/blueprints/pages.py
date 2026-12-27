@@ -18,6 +18,11 @@ def flights_page():
     return render_template("flights.html")
 
 
+@pages_bp.get("/flights/unknowns")
+def flights_unknowns_page():
+    return render_template("flights_unknowns.html")
+
+
 @pages_bp.get("/display")
 def display_page():
     return render_template("display.html")

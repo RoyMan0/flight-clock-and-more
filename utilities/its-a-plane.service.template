@@ -2,12 +2,13 @@
 Description=LED Matrix Plugin Display
 After=network-online.target NetworkManager.service
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 ExecStart=__HOME__/venv/bin/python3 __REPO_DIR__/main.py
 WorkingDirectory=__REPO_DIR__
-Restart=on-failure
+Restart=always
 RestartSec=5
 User=__USER__
 Group=__USER__

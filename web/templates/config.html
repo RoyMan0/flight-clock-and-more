@@ -352,7 +352,7 @@
               <div class="d-flex flex-wrap gap-3">
                 <template x-for="[key, label] in [
                   ['owm_precip','OWM Precip'],['owm_wind','OWM Wind'],
-                  ['nws_alerts','NWS Alerts'],['faa_delays','FAA Delays'],
+                  ['nws_alerts','NWS Alerts'],['air_quality','Air Quality'],['faa_delays','FAA Delays'],
                   ['iss_passes','ISS Passes'],['iss_fullscreen','ISS Fullscreen'],['sun_countdown','Sunrise/Sunset'],
                   ['astro_events','Astronomical Events']]" :key="key">
                   <div class="form-check form-switch">
@@ -2669,13 +2669,32 @@
         </div>
       </div>
 
+      <!-- AirNow (air quality) -->
+      <div class="col-md-6">
+        <div class="card mb-4">
+          <div class="card-header"><i class="bi bi-lungs me-2"></i>Air Quality (AirNow)</div>
+          <div class="card-body">
+            <p class="text-muted small mb-3">Optional. Without a key the Air Quality alert uses Open-Meteo's estimate, which works worldwide.
+              With a free AirNow key it uses the official US readings from monitors near you.
+              <a href="https://docs.airnowapi.org/account/request/" target="_blank" rel="noopener">Get a key</a></p>
+            <div class="d-flex gap-2 align-items-center">
+              <input type="password" class="form-control bg-dark text-light border-secondary form-control-sm"
+                     x-model="secrets.airnow_api_key" autocomplete="off" placeholder="AirNow API key">
+              <button class="btn btn-success btn-sm" @click="saveSecrets()">
+                <i class="bi bi-save me-1"></i>Save
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Other secrets -->
       <div class="col-12">
         <div class="card">
           <div class="card-header"><i class="bi bi-key me-2"></i>Other Secrets</div>
           <div class="card-body">
             <div class="row g-3">
-              <template x-for="[k, v] in Object.entries(secrets).filter(([k]) => !k.startsWith('airlabs') && !k.startsWith('flightaware') && !k.startsWith('calendar_') && !['cta_train_api_key','cta_bus_api_key','mta_api_key','spotify_client_id','spotify_refresh_token','lastfm_api_key'].includes(k))" :key="k">
+              <template x-for="[k, v] in Object.entries(secrets).filter(([k]) => !k.startsWith('airlabs') && !k.startsWith('flightaware') && !k.startsWith('calendar_') && !['airnow_api_key','cta_train_api_key','cta_bus_api_key','mta_api_key','spotify_client_id','spotify_refresh_token','lastfm_api_key'].includes(k))" :key="k">
                 <div class="col-md-6">
                   <label class="form-label text-muted small" x-text="k"></label>
                   <input type="password" class="form-control bg-dark text-light border-secondary"
@@ -2859,6 +2878,8 @@ function configPage() {
       for (const p of plugins) cfgs[p.id] = { enabled: p.enabled, ...(p.config || {}) };
       if (!cfgs.clock_weather) cfgs.clock_weather = {};
       if (!cfgs.clock_weather.alerts) cfgs.clock_weather.alerts = {};
+      // Not set yet: Air Quality follows the NWS Alerts switch (utilities/air_quality.enabled)
+      cfgs.clock_weather.alerts.air_quality ??= !!cfgs.clock_weather.alerts.nws_alerts;
       if (cfgs.transit) {
         const t = { display_mode: 'combined', scroll_speed: 1, update_interval: 30, dest_aliases: {},
                     time_display: 'minutes', time_alternate_secs: 3, ...cfgs.transit };

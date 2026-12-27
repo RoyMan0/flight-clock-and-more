@@ -65,6 +65,7 @@ SKIP_ADSBDB_PREFIXES = {
     "EJA",   # NetJets
 }
 
+from utilities import unknowns
 from utilities.paths import APP_ROOT, DATA_ROOT
 
 BASE_DIR          = DATA_ROOT        # everything below is written at runtime
@@ -1179,6 +1180,9 @@ class Overhead:
                 log_flight_data(dict(entry), max_closest)
                 log_farthest_flight(dict(entry), max_farthest)
                 log_flight_count(dict(entry), journey_code)
+                unknowns.note(callsign, owner_icao, plane_type, [
+                    code for code, lat in ((origin, origin_lat), (destination, dest_lat))
+                    if code and not lat] if _airport_db else [])
 
         except Exception as e:
             log.error(f"[overhead] Fetch error: {e}", exc_info=True)

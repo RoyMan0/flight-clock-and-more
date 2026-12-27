@@ -7,6 +7,7 @@ from threading import Thread, Lock
 import requests
 
 from plugins.base_plugin import BasePlugin
+from utilities import unknowns
 from utilities.animator import Animator
 from utilities.flightstats import get_flight_info
 from utilities.opensky import get_flight_position
@@ -716,6 +717,10 @@ class SpecificFlightTrackerPlugin(BasePlugin):
 
         dep_coords = self._airport_db.get(dep_iata)
         arr_coords = self._airport_db.get(arr_iata)
+
+        unknowns.note(callsign, plane_type=plane_type, airports=[
+            code for code, at in ((dep_iata, dep_coords), (arr_iata, arr_coords)) if code and not at
+        ] if self._airport_db else [])
 
         dist_remaining = 0.0
         total_distance = None

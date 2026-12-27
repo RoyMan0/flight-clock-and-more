@@ -80,6 +80,8 @@ _ALERT_MAP = {
     "Special Weather Statement":     ("SpclWthr",  "grey"),
 }
 
+AIR_QUALITY_TEXT = "AirQlty"       # hidden while the AQI number is showing (scenes/alerts.py)
+
 # In-memory cache
 _cached_alerts = None
 _cached_ts = 0.0

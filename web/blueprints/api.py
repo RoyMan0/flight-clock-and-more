@@ -1420,6 +1420,19 @@ def current_flights():
     return jsonify(ft.get_current_flights())
 
 
+@api_bp.get("/flights/unknowns")
+def flights_unknowns():
+    from utilities.unknowns import get_unknowns
+    return jsonify(get_unknowns())
+
+
+@api_bp.delete("/flights/unknowns")
+def flights_unknowns_clear():
+    from utilities.unknowns import clear, get_unknowns
+    clear()
+    return jsonify(get_unknowns())
+
+
 @api_bp.get("/flights/history")
 def flight_history():
     return jsonify(_load_json(HISTORY_FILE, {}))

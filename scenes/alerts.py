@@ -19,6 +19,7 @@ _ALERT_COLOURS = {
     "white":  colours.WHITE,
     "blue":   colours.LIGHT_BLUE,
     "purple": colours.LIGHT_PURPLE,
+    "darkpurple": colours.DARK_PURPLE,
 }
 
 _SUN_WINDOW_SECONDS = 1800  # 30 minutes
@@ -78,10 +79,22 @@ class AlertsScene(object):
             except Exception as e:
                 logger.debug(f"[Alerts] OWM wind error: {e}")
 
+        aqi = None
+        try:
+            from utilities import air_quality
+            if air_quality.enabled(alerts_cfg):
+                aqi = air_quality.get_aqi_alert()
+                if aqi:
+                    items.append((aqi["text"], _ALERT_COLOURS[aqi["color"]]))
+        except Exception as e:
+            logger.debug(f"[Alerts] AQI error: {type(e).__name__}")
+
         if alerts_cfg.get("nws_alerts"):
             try:
-                from utilities.nws_alerts import get_active_alerts
+                from utilities.nws_alerts import AIR_QUALITY_TEXT, get_active_alerts
                 for a in get_active_alerts():
+                    if aqi and a["text"] == AIR_QUALITY_TEXT:
+                        continue                        # the number says it better
                     items.append((a["text"], _ALERT_COLOURS.get(a["color"], colours.GREY)))
             except Exception as e:
                 logger.debug(f"[Alerts] NWS error: {e}")

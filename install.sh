@@ -682,6 +682,12 @@ with open(path, 'w') as f:
 PYEOF
 fi
 
+echo
+echo    "  The Wi-Fi watchdog restarts the Wi-Fi if the Pi has been offline for about 6 minutes,"
+echo    "  and reboots it after about 12 (at most every 6 hours)."
+INPUT_WIFI_WD=""
+read -rp "  Turn on the Wi-Fi watchdog? [y/N]: " INPUT_WIFI_WD || true
+
 # ── Start the clock ──────────────────────────────────────────────
 info "Starting ${SERVICE_NAME}…"
 chown -R "${INSTALL_USER}:${INSTALL_USER}" "${CFG_DIR}"
@@ -695,6 +701,17 @@ if pgrep -f "${REPO_DIR}/main.py" >/dev/null; then
     success "Clock is running"
 else
     warn "The clock isn't running — check: journalctl -u ${SERVICE_NAME} -n 50 --no-pager"
+fi
+
+# ── Phase 11: Stability settings ─────────────────────────────────
+info "Phase 11: Stability settings (compressed swap, watchdog, logs)…"
+_harden_args=()
+if [[ "$INPUT_WIFI_WD" =~ ^[Yy] ]]; then _harden_args+=(--wifi-watchdog); fi
+if SERVICE_NAME="$SERVICE_NAME" bash "${REPO_DIR}/scripts/harden.sh" ${_harden_args[@]+"${_harden_args[@]}"}; then
+    success "Stability settings applied"
+else
+    warn "Some stability settings weren't applied — the clock works without them."
+    warn "  Try again later: sudo bash ${REPO_DIR}/scripts/harden.sh"
 fi
 
 # ── Done ──────────────────────────────────────────────────────────

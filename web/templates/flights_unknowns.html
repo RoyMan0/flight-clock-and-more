@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Unknown Codes — LED Matrix{% endblock %}
+
+{% block content %}
+<div x-data="unknownCodes()" x-init="load()">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <h5 class="mb-0 me-auto"><i class="bi bi-question-circle me-2"></i>Unknown Codes</h5>
+    <a href="/flights" class="btn btn-outline-secondary btn-sm">Back to Flights</a>
+    <button class="btn btn-outline-danger btn-sm" @click="clearAll()" :disabled="!total()">Clear</button>
+  </div>
+  <p class="text-muted small">
+    Codes from airline flights that the clock doesn't know yet, so it shows a plain icon or a bare code for them.
+    <a href="/feedback">Send the common ones in</a> and they can be added.
+  </p>
+  <div class="text-danger small" x-show="error" x-text="error"></div>
+  <div class="text-muted py-4" x-show="loaded && !total()">Nothing unknown so far.</div>
+
+  <div class="row g-4">
+    <template x-for="s in sections" :key="s.key">
+      <div class="col-12 col-xl-4" x-show="data[s.key].length">
+        <div class="card">
+          <div class="card-header"><span x-text="s.title"></span> <span class="badge bg-secondary ms-1" x-text="data[s.key].length"></span></div>
+          <div class="table-responsive">
+            <table class="table table-dark table-sm mb-0">
+              <thead><tr><th>Code</th><th class="text-end">Flights</th><th>Last seen</th><th>Example</th></tr></thead>
+              <tbody>
+                <template x-for="e in data[s.key]" :key="e.code">
+                  <tr>
+                    <td class="font-monospace" x-text="e.code"></td>
+                    <td class="text-end" x-text="e.count"></td>
+                    <td class="small" x-text="when(e.last_seen)"></td>
+                    <td class="small font-monospace" x-text="e.example || ''"></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </template>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function unknownCodes() {
+  return {
+    data: { airlines: [], airports: [], aircraft: [] }, loaded: false, error: '',
+    sections: [
+      { key: 'airlines', title: 'Airlines without a logo' },
+      { key: 'airports', title: 'Airports without a location' },
+      { key: 'aircraft', title: 'Aircraft types' },
+    ],
+    total() { return this.sections.reduce((n, s) => n + this.data[s.key].length, 0); },
+    when(ts) { return ts ? new Date(ts * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''; },
+    async call(method) {
+      this.error = '';
+      try { this.data = await fetch('/api/flights/unknowns', { method }).then(r => r.json()); }
+      catch (e) { this.error = "Couldn't reach the clock."; }
+      this.loaded = true;
+    },
+    load() { return this.call('GET'); },
+    clearAll() { if (confirm('Clear the list of unknown codes?')) this.call('DELETE'); },
+  };
+}
+</script>
+{% endblock %}

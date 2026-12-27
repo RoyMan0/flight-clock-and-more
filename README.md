@@ -25,9 +25,9 @@ Turn on any of these and set their order and time on screen:
 
 | Module | What it shows |
 |---|---|
-| **Clock & Weather** | Time, date, temperature, and the next 3 days (or Morning / Afternoon / Evening / Night). Weather, airport and ISS alerts. |
+| **Clock & Weather** | Time, date, temperature, and the next 3 days (or Morning / Afternoon / Evening / Night) with animated weather icons. Weather, air quality, airport and ISS alerts. |
 | **Overhead Flights** | Planes passing overhead: airline logo, route, delays colour-coded, aircraft type, distance and altitude. Interrupts the rotation when one appears, with an optional chime. |
-| **Specific Flight Tracker** | A flight you name, from takeoff to landing: progress, time left, speed, altitude, and what it's flying over. |
+| **Specific Flight Tracker** | A flight you name, from takeoff to landing: progress, time left, speed, altitude, and what it's flying over. Connecting flights too: add each leg of a trip and it follows them one after the other. |
 | **Sports** | Live and upcoming games for your leagues and teams, with score alerts. |
 | **Stock Ticker** | Your symbols and market indexes. |
 | **Calendar** | Upcoming events from iCloud, Google or any calendar link, with reminders. |
@@ -160,6 +160,7 @@ All free. Only the weather key is needed to start; add others when you turn on t
 | **Tomorrow.io** | Weather and forecast | [app.tomorrow.io/signup](https://app.tomorrow.io/signup) |
 | **AirLabs** | Flight routes and delays (1,000 lookups a month) | [airlabs.co/signup](https://airlabs.co/signup) |
 | **FlightAware AeroAPI** | More flight lookups (about $5 free a month) | [flightaware.com/aeroapi](https://www.flightaware.com/aeroapi/signup/personal) |
+| **AirNow** | Official US air quality readings (optional: it works without a key too) | [docs.airnowapi.org](https://docs.airnowapi.org/account/request/) |
 
 Planes overhead are found free (adsb.lol, with OpenSky and Flightradar24 as backups). Routes come from free sources first, and AirLabs and FlightAware fill in the rest, so most planes cost nothing. You can add several keys of each, and the config page shows how many lookups you've used.
 
@@ -174,6 +175,19 @@ Planes overhead are found free (adsb.lol, with OpenSky and Flightradar24 as back
 - **Updates:** **Check for Updates** on the dashboard pulls the latest version and restarts the clock.
 - **Panel looks wrong?** Config → System Settings has the panel options: LED Pixel Order (swapped colours), GPIO Slowdown (flicker), and HAT PWM Mode if you soldered the bridge.
 - **Logs:** `journalctl -u its-a-plane -f` over SSH.
+
+### Stability settings for a Pi that's already set up
+
+New installs get these automatically. If your clock was installed before December 2026, press **Check for Updates** on the dashboard, then run this once over SSH and reboot:
+
+```bash
+sudo bash ~/its-a-plane-python/scripts/harden.sh
+sudo reboot
+```
+
+It moves the swap space from the SD card into compressed memory (the usual cause of a Pi 3 freezing), turns on the Pi's hardware watchdog so it reboots itself if it hangs, keeps the logs across reboots, and always restarts the clock if it stops. You can run it again at any time.
+
+**Wi-Fi keeps dropping?** Add `--wifi-watchdog`: it restarts the Wi-Fi after about 6 minutes offline, and the Pi after about 12 (at most every 6 hours). `--no-wifi-watchdog` takes it off again.
 
 ---
 
@@ -194,11 +208,11 @@ If you enjoy your Flight Clock, tips are always appreciated:
 
 ## Credits
 
-Flight Clock grew out of **[plane-tracker-rgb-pi](https://github.com/c0wsaysmoo/plane-tracker-rgb-pi)** by **c0wsaysmoo**, the overhead flight tracker, clock and weather, and the hardware design this all started from. Their work in turn builds on **[its-a-plane-python](https://github.com/ColinWaddell/its-a-plane-python)** by **Colin Waddell**, with forks and ideas from **[a10kiloham](https://github.com/a10kiloham/plane-tracker-rgb-pi)**, **[yashmulgaonkar](https://github.com/yashmulgaonkar/plane-tracker-rgb-pi)** and **[ajplotkin](https://github.com/ajplotkin/plane-tracker-rgb-pi-f24only)** (who added the alerts). Thank you all.
+Flight Clock grew out of **[plane-tracker-rgb-pi](https://github.com/c0wsaysmoo/plane-tracker-rgb-pi)** by **c0wsaysmoo**, the overhead flight tracker, clock and weather, and the hardware design this all started from. The animated weather icons, the idea of multi-leg trips and the stability script come from there too. Their work in turn builds on **[its-a-plane-python](https://github.com/ColinWaddell/its-a-plane-python)** by **Colin Waddell**, with forks and ideas from **[a10kiloham](https://github.com/a10kiloham/plane-tracker-rgb-pi)**, **[yashmulgaonkar](https://github.com/yashmulgaonkar/plane-tracker-rgb-pi)** and **[ajplotkin](https://github.com/ajplotkin/plane-tracker-rgb-pi-f24only)** (who added the alerts). Thank you all.
 
 Since then I've rebuilt a lot of it and added a lot on top: the module system and all the modules beyond the clock and flights, the web setup wizard and config pages, the one-command installer, the flight lookup chain, logs and maps, and the Mac and Windows app.
 
-The LED panel runs on Henner Zeller's [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix). Weather from [Tomorrow.io](https://www.tomorrow.io), aircraft positions from [adsb.lol](https://adsb.lol), [OpenSky](https://opensky-network.org) and [Flightradar24](https://www.flightradar24.com), place names from [GeoNames](https://www.geonames.org) and [OpenStreetMap](https://www.openstreetmap.org).
+The LED panel runs on Henner Zeller's [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix). Weather from [Tomorrow.io](https://www.tomorrow.io), air quality from [AirNow](https://www.airnow.gov) and [Open-Meteo](https://open-meteo.com), aircraft positions from [adsb.lol](https://adsb.lol), [OpenSky](https://opensky-network.org) and [Flightradar24](https://www.flightradar24.com), place names from [GeoNames](https://www.geonames.org) and [OpenStreetMap](https://www.openstreetmap.org).
 
 ---
 
