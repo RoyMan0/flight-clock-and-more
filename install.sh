@@ -78,7 +78,6 @@ apt-get install -y -q \
     dnsmasq \
     iptables \
     fonts-liberation \
-    dphys-swapfile \
     curl
 
 # NetworkManager must be running; dnsmasq should NOT run at system level
@@ -93,12 +92,24 @@ info "Phase 1b: Checking swap…"
 _total_mb=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
 if [[ $_total_mb -lt 900 ]]; then
     info "  Low RAM detected (${_total_mb}MB) — ensuring 512MB swap for rgbmatrix build…"
-    dphys-swapfile swapoff 2>/dev/null || true
-    sed -i 's/^CONF_SWAPSIZE=.*/CONF_SWAPSIZE=512/' /etc/dphys-swapfile
-    grep -q "^CONF_SWAPSIZE=" /etc/dphys-swapfile || echo "CONF_SWAPSIZE=512" >> /etc/dphys-swapfile
-    dphys-swapfile setup
-    dphys-swapfile swapon
-    success "Swap set to 512MB"
+    # Older Raspberry Pi OS: a bigger SD-card swapfile. Not on systems with their own zram swap.
+    if [[ -z "$(systemctl list-unit-files 'systemd-zram-setup@*' --no-legend 2>/dev/null)" ]]; then
+        command -v dphys-swapfile >/dev/null 2>&1 || apt-get install -y -q dphys-swapfile || true
+    fi
+    if command -v dphys-swapfile >/dev/null 2>&1; then
+        dphys-swapfile swapoff 2>/dev/null || true
+        touch /etc/dphys-swapfile
+        sed -i 's/^CONF_SWAPSIZE=.*/CONF_SWAPSIZE=512/' /etc/dphys-swapfile
+        grep -q "^CONF_SWAPSIZE=" /etc/dphys-swapfile || echo "CONF_SWAPSIZE=512" >> /etc/dphys-swapfile
+        if dphys-swapfile setup && dphys-swapfile swapon; then
+            success "Swap set to 512MB"
+        else
+            warn "Couldn't set up swap — the build may run out of memory"
+        fi
+    else
+        # Newer Raspberry Pi OS manages its own (compressed) swap
+        success "No dphys-swapfile here — using the system's own swap"
+    fi
 else
     success "Sufficient RAM (${_total_mb}MB) — swap unchanged"
 fi

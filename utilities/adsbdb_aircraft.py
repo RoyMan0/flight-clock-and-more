@@ -11,13 +11,22 @@ have no airline info from callsign-based route lookups.
 
 import requests
 import logging
+from collections import OrderedDict
 from time import time
 
 log = logging.getLogger(__name__)
 
 _BASE = "https://api.adsbdb.com/v0/aircraft"
 _TTL  = 60 * 60 * 24 * 30   # 30 days
-_cache: dict = {}
+_MAX  = 1000                 # most recently used aircraft kept
+_cache: OrderedDict = OrderedDict()
+
+
+def _remember(key: str, data):
+    _cache[key] = {"data": data, "ts": time()}
+    _cache.move_to_end(key)
+    while len(_cache) > _MAX:
+        _cache.popitem(last=False)
 
 
 def get_aircraft_info(identifier: str) -> dict:
@@ -33,23 +42,24 @@ def get_aircraft_info(identifier: str) -> dict:
     key = identifier.strip().upper()
     cached = _cache.get(key)
     if cached is not None and (time() - cached["ts"]) < _TTL:
+        _cache.move_to_end(key)
         return cached["data"] or {}
     try:
         r = requests.get(f"{_BASE}/{key}", timeout=8)
         if r.status_code == 404:
-            _cache[key] = {"data": None, "ts": time()}
+            _remember(key, None)
             return {}
         r.raise_for_status()
         raw = (r.json().get("response", {}) or {}).get("aircraft") or None
         if not raw:
-            _cache[key] = {"data": None, "ts": time()}
+            _remember(key, None)
             return {}
         data = {
             "operator":     raw.get("registered_owner", ""),
             "icao_type":    raw.get("icao_type", ""),
             "registration": raw.get("registration", ""),
         }
-        _cache[key] = {"data": data, "ts": time()}
+        _remember(key, data)
         log.debug(f"[adsbdb_aircraft] {key} → {data['icao_type']} {data['operator']}")
         return data
     except Exception as e:

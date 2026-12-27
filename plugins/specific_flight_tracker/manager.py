@@ -35,6 +35,9 @@ STATE_COMPLETE = "COMPLETE"
 IDLE_POLL_INTERVAL   =  5 * 60   # seconds between polls when not yet airborne
 ACTIVE_POLL_INTERVAL =       60   # seconds between position polls when airborne
 ROUTE_CACHE_TTL      =      3600  # fallback TTL when no arrival time known
+ROUTE_RETRY_SECS     =      1800  # no source knew the route: wait this long before asking again
+MISSES_TO_DROP       =         4  # polls in a row without a position before a flight leaves the display
+REARM_SECS           =  6 * 3600  # after landing, look for the next flight with this number
 
 AIRLABS_URL          = "https://airlabs.co/api/v9/flight?flight_icao={callsign}&api_key={key}"
 ADSBDB_URL           = "https://api.adsbdb.com/v0/callsign/{callsign}"
@@ -126,6 +129,10 @@ def _new_flight_entry():
         # Altitude history for VS estimation when API doesn't report vertical rate
         "last_altitude":  None,
         "last_alt_ts":    None,
+        # Gaps and landing: polls in a row without a position / on the ground
+        "misses":         0,
+        "ground_hits":    0,
+        "completed_at":   None,
     }
 
 
@@ -167,7 +174,12 @@ class SpecificFlightTrackerPlugin(BasePlugin):
             now = time.time()
             for callsign in list(self._flights.keys()):
                 with self._lock:
-                    info = self._flights[callsign]
+                    info = self._flights.get(callsign)
+                    if info is None:                    # removed in the settings meanwhile
+                        continue
+                    if info["state"] == STATE_COMPLETE and now - (info["completed_at"] or now) >= REARM_SECS:
+                        # Same number again tomorrow: start over with nothing left from this flight
+                        info = self._flights[callsign] = _new_flight_entry()
                     state = info["state"]
                     last_polled = info["last_polled"]
 
@@ -178,7 +190,14 @@ class SpecificFlightTrackerPlugin(BasePlugin):
                 if now - last_polled < interval:
                     continue
 
-                self._poll_callsign(callsign)
+                try:
+                    self._poll_callsign(callsign)
+                except Exception:
+                    # One bad reply must not end the thread (nothing would be tracked until a restart)
+                    log.exception(f"[specific_flight_tracker] Poll failed for {callsign}")
+                    with self._lock:
+                        if callsign in self._flights:
+                            self._flights[callsign]["last_polled"] = now
 
             time.sleep(30)
 
@@ -187,7 +206,8 @@ class SpecificFlightTrackerPlugin(BasePlugin):
     @staticmethod
     def _parse_adsb_lol_ac(callsign: str, ac: dict) -> dict:
         baro_rate    = int(ac.get("baro_rate", 0) or 0)
-        alt_baro     = int(ac.get("alt_baro", 0) or 0)
+        on_ground    = ac.get("alt_baro") == "ground"            # adsb.lol's altitude for a parked plane
+        alt_baro     = 0 if on_ground else int(ac.get("alt_baro", 0) or 0)
         plane_type   = (ac.get("t") or "").strip().upper()
         registration = (ac.get("r") or "").strip().upper()
         log.info(f"[specific_flight_tracker] adsb.lol {callsign}: alt={alt_baro} baro_rate={baro_rate} type={plane_type} reg={registration}")
@@ -200,6 +220,9 @@ class SpecificFlightTrackerPlugin(BasePlugin):
             "vertical_speed": baro_rate,
             "plane_type":     plane_type,
             "registration":   registration,
+            "on_ground":      on_ground,
+            "origin":         ac.get("origin", ""),
+            "destination":    ac.get("destination", ""),
         }
 
     def _get_position(self, callsign: str) -> dict | None:
@@ -241,7 +264,7 @@ class SpecificFlightTrackerPlugin(BasePlugin):
     def _route_expired(self, callsign: str) -> bool:
         with self._lock:
             info = self._flights[callsign]
-            return info["route_data"] is None or time.time() >= info["route_expires"]
+            return time.time() >= info["route_expires"]       # 0 until the first lookup
 
     def _fetch_adsbdb_iata(self, callsign: str) -> str | None:
         """Query adsbdb for airline IATA code (needed for FlightStats). Caches result."""
@@ -302,6 +325,7 @@ class SpecificFlightTrackerPlugin(BasePlugin):
                 timeout=12,
             )
             resp.raise_for_status()
+            _fa_record_call(fa_key)                 # billed whether or not it finds the flight
             flights = resp.json().get("flights") or []
         except Exception as e:
             log.debug(f"[specific_flight_tracker] FlightAware failed for {callsign}: {e}")
@@ -334,9 +358,6 @@ class SpecificFlightTrackerPlugin(BasePlugin):
 
         orig = flight.get("origin") or {}
         dest = flight.get("destination") or {}
-
-        fa_idx = fa_keys.index(fa_key)
-        _fa_record_call(fa_key, fa_reset_days[fa_idx] if fa_reset_days else 1)
 
         return {
             "dep_iata":   _fa_iata(orig),
@@ -430,6 +451,8 @@ class SpecificFlightTrackerPlugin(BasePlugin):
 
         if not route:
             log.info(f"[specific_flight_tracker] No route data for {callsign} from any source")
+            with self._lock:
+                self._flights[callsign]["route_expires"] = time.time() + ROUTE_RETRY_SECS
             return
 
         now = time.time()
@@ -451,17 +474,22 @@ class SpecificFlightTrackerPlugin(BasePlugin):
     # ── Polling orchestration ─────────────────────────────────────────────────
 
     def _poll_callsign(self, callsign: str):
-        self._poll_route(callsign)
-
+        # Position first: it's free. The route lookups can cost AirLabs / FlightAware
+        # credits, so they wait until the flight is actually in the air.
+        pos = self._get_position(callsign)
         with self._lock:
             state = self._flights[callsign]["state"]
-            route = self._flights[callsign]["route_data"]
 
-        pos = self._get_position(callsign)
-
+        if pos and pos.get("on_ground"):
+            self._handle_on_ground(callsign)
+            return
         if pos is None:
             self._handle_no_response(callsign)
             return
+
+        self._poll_route(callsign)
+        with self._lock:
+            route = self._flights[callsign]["route_data"]
 
         if state == STATE_IDLE:
             log.info(f"[specific_flight_tracker] {callsign} found via position API while IDLE")
@@ -508,15 +536,39 @@ class SpecificFlightTrackerPlugin(BasePlugin):
         with self._lock:
             info = self._flights[callsign]
             info["last_polled"] = now
+            info["ground_hits"] = 0
             if info["state"] == STATE_ACTIVE:
+                # Coverage has gaps: keep the last position through a few missed polls
+                info["misses"] += 1
+                if info["misses"] < MISSES_TO_DROP:
+                    return
                 arr_ts = info.get("arr_time_ts")
                 if arr_ts and now > arr_ts:
-                    info["state"] = STATE_COMPLETE
-                    log.info(f"[specific_flight_tracker] {callsign} -> COMPLETE")
+                    self._complete(callsign, info, now)
                 else:
                     info["state"] = STATE_IDLE
                     info["data"] = None
                     log.info(f"[specific_flight_tracker] {callsign} -> IDLE (no data)")
+
+    def _handle_on_ground(self, callsign: str):
+        """Seen on the ground: landed if it was flying (twice in a row, in case of a bad
+        report), otherwise it just hasn't left yet."""
+        now = time.time()
+        with self._lock:
+            info = self._flights[callsign]
+            info["last_polled"] = now
+            if info["state"] == STATE_ACTIVE:
+                info["ground_hits"] += 1
+                if info["ground_hits"] >= 2:
+                    self._complete(callsign, info, now)
+
+    @staticmethod
+    def _complete(callsign: str, info: dict, now: float):
+        """Landed. Call with the lock held."""
+        info["state"] = STATE_COMPLETE
+        info["data"] = None
+        info["completed_at"] = now
+        log.info(f"[specific_flight_tracker] {callsign} -> COMPLETE")
 
     @staticmethod
     def _delay_color_origin(delay_min):
@@ -642,6 +694,8 @@ class SpecificFlightTrackerPlugin(BasePlugin):
             info["last_polled"]   = now
             info["last_altitude"] = altitude
             info["last_alt_ts"]   = now
+            info["misses"]        = 0
+            info["ground_hits"]   = 0
             if arr_ts:
                 info["arr_time_ts"] = arr_ts
 

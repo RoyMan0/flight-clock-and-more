@@ -51,6 +51,8 @@ FLIGHTAWARE_URL = "https://aeroapi.flightaware.com/aeroapi/flights/{ident}"
 MAX_ALTITUDE       = 100000   # ft hard cap
 ROUTE_CACHE_TTL    = 24 * 3600   # seconds — persisted to disk, wall-clock expiry
 SCHEDULE_CACHE_TTL = 6 * 3600   # fallback when no arrival time known
+CACHE_MAX_ENTRIES  = 1000       # per cache; expired entries go first, then whatever expires soonest
+CACHE_SAVE_SECS    = 60         # write the cache file at most this often (SD card wear)
 
 EARTH_RADIUS_M = 3958.8   # miles
 
@@ -766,6 +768,8 @@ class Overhead:
         self._alerted_callsigns: set = set()
         self._route_cache: dict    = {}   # callsign → {"data": {...}, "expires": wall-clock unix}
         self._schedule_cache: dict = {}   # callsign → {"data": {...}, "expires": wall-clock unix}
+        self._cache_dirty = False
+        self._cache_saved_at = 0.0
         self._load_disk_cache()
 
     # ------------------------------------------------------------------
@@ -794,7 +798,28 @@ class Overhead:
         except Exception as e:
             log.debug(f"[overhead] Cache load error: {e}")
 
-    def _save_disk_cache(self):
+    @staticmethod
+    def _prune_cache(cache: dict):
+        """Drop expired entries (near a busy airport the callsigns never stop coming)."""
+        now = time.time()
+        for k in [k for k, v in cache.items() if v.get("expires", 0) <= now]:
+            del cache[k]
+        if len(cache) > CACHE_MAX_ENTRIES:
+            by_expiry = sorted(cache, key=lambda k: cache[k].get("expires", 0))
+            for k in by_expiry[: len(cache) - CACHE_MAX_ENTRIES]:
+                del cache[k]
+
+    def _save_disk_cache(self, force: bool = False):
+        """Write the caches if they changed, at most once a minute (_finish calls this
+        after every fetch, so a change that had to wait is written by a later one)."""
+        self._cache_dirty = self._cache_dirty or force
+        now = time.time()
+        if not self._cache_dirty or now - self._cache_saved_at < CACHE_SAVE_SECS:
+            return
+        self._cache_dirty = False
+        self._cache_saved_at = now
+        self._prune_cache(self._route_cache)
+        self._prune_cache(self._schedule_cache)
         try:
             os.makedirs(os.path.join(BASE_DIR, "data"), exist_ok=True)
             with open(API_CACHE_FILE, "w", encoding="utf-8") as f:
@@ -1165,6 +1190,7 @@ class Overhead:
             self._data       = data
             self._new_data   = True
             self._processing = False
+        self._save_disk_cache()
 
     # ------------------------------------------------------------------
     # Route lookup — adsbdb.com (12 h cache)
@@ -1238,7 +1264,7 @@ class Overhead:
         has_route = bool(data.get("origin") and data.get("destination"))
         ttl = ROUTE_CACHE_TTL if has_route else 1800
         self._route_cache[callsign] = {"data": data, "expires": now + ttl}
-        self._save_disk_cache()
+        self._cache_dirty = True
 
     # ------------------------------------------------------------------
     # Airport coordinate lookup — OpenFlights DB (lazy-loaded, cached to disk)
@@ -1489,7 +1515,7 @@ class Overhead:
         else:
             smart_expires = now + 1800  # retry soon if no route found
         self._schedule_cache[callsign] = {"data": result, "expires": smart_expires}
-        self._save_disk_cache()
+        self._cache_dirty = True
         return result
 
     @staticmethod
