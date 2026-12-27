@@ -37,31 +37,75 @@ class SnowError(Exception):
 # ------------------------------------------------------------------
 
 _CHUNK_RE = re.compile(r'self\.__next_f\.push\(\[1,"(.*?)"\]\)</script>', re.S)
-_ROW_RE = re.compile(r'(?:^|\n)([0-9a-f]+):(?=[\[{"])')
-_REF_RE = re.compile(r"\$[0-9a-f]+")
+_ROW_RE = re.compile(r'\n*([0-9a-f]+):')
+_TEXT_RE = re.compile(r'T([0-9a-f]+),')
+_REF_RE = re.compile(r"\$([0-9a-f]+)((?::[^:]+)*)")
 
 
 def rsc_rows(html: str) -> dict:
-    text = "".join(json.loads('"' + c + '"') for c in _CHUNK_RE.findall(html))
-    rows, dec = {}, json.JSONDecoder()
-    for m in _ROW_RE.finditer(text):
+    """{row id: value}. A row is `<id>:<json>` up to a newline, or `<id>:T<length>,<text>`: raw text
+    of that many UTF-8 bytes with no newline after it, so the next row starts right behind it."""
+    data = "".join(json.loads('"' + c + '"') for c in _CHUNK_RE.findall(html)).encode("utf-8", "surrogatepass")
+    # latin-1 keeps one character per byte, so the byte lengths can be used as they are
+    text = data.decode("latin-1")
+    rows, pos = {}, 0
+    while pos < len(text):
+        m = _ROW_RE.match(text, pos)
+        if not m:
+            nl = text.find("\n", pos)              # not a row: carry on at the next line
+            if nl < 0:
+                break
+            pos = nl + 1
+            continue
+        t = _TEXT_RE.match(text, m.end())
+        if t:
+            pos = t.end() + int(t.group(1), 16)
+            rows[m.group(1)] = data[t.end():pos].decode("utf-8", "replace")
+            continue
+        end = text.find("\n", m.end())
+        end = len(text) if end < 0 else end
         try:
-            rows[m.group(1)], _ = dec.raw_decode(text, m.end())
+            rows[m.group(1)] = json.loads(data[m.end():end])
         except ValueError:
-            pass
+            pass                                   # module references and the like
+        pos = end + 1
     return rows
 
 
 def resolve(v, rows: dict, depth: int = 0):
-    if depth > 10:
+    """Follow "$<id>" references, also into a row ("$1a:props:items:0")."""
+    if depth > 12:
         return v
-    if isinstance(v, str) and _REF_RE.fullmatch(v):
-        return resolve(rows.get(v[1:]), rows, depth + 1)
+    if isinstance(v, str):
+        m = _REF_RE.fullmatch(v)
+        if not m:
+            return v
+        target = rows.get(m.group(1))
+        for step in m.group(2).split(":")[1:]:
+            if isinstance(target, str) and _REF_RE.fullmatch(target):
+                target = resolve(target, rows, depth + 1)
+            try:
+                target = target[int(step)] if isinstance(target, list) else target[step]
+            except (KeyError, IndexError, TypeError, ValueError):
+                return None
+        return resolve(target, rows, depth + 1)
     if isinstance(v, dict):
         return {k: resolve(x, rows, depth + 1) for k, x in v.items()}
     if isinstance(v, list):
         return [resolve(x, rows, depth + 1) for x in v]
     return v
+
+
+def objects(rows: dict):
+    """Every object in the page data, at any depth."""
+    stack = list(rows.values())[::-1]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, dict):
+            yield v
+            stack.extend(list(v.values())[::-1])
+        elif isinstance(v, list):
+            stack.extend(v[::-1])
 
 
 def page_url(resort_id: str, page: str = "skireport") -> str:
@@ -96,8 +140,7 @@ def _num(v):
 
 def parse_report(html: str, slug: str) -> dict:
     rows = rsc_rows(html)
-    raw = next((r for r in rows.values()
-                if isinstance(r, dict) and r.get("slug") == slug and "reportStatus" in r), None)
+    raw = next((o for o in objects(rows) if o.get("slug") == slug and "reportStatus" in o), None)
     if raw is None:
         raise SnowError("Couldn't read the snow report (OnTheSnow page layout may have changed)")
     o = resolve(raw, rows)
@@ -153,9 +196,9 @@ def list_region(edition: str, region: str) -> list:
     """Resorts on a region's /ski-resorts page: [{id, name, short, region, country}]."""
     rows = rsc_rows(_get(f"{EDITIONS[edition]}/{region}/ski-resorts"))
     out, seen = [], set()
-    for r in rows.values():
+    for r in objects(rows):
         # Resort cards on listing pages: {uuid, title, title_short, slug, region (slug), region_en, country_code}
-        if not (isinstance(r, dict) and r.get("slug") and r.get("title") and "region_id" in r
+        if not (r.get("slug") and r.get("title") and "region_id" in r
                 and isinstance(r.get("region"), str)):
             continue
         rid = f"{edition}/{r['region']}/{r['slug']}"
