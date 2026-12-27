@@ -115,6 +115,8 @@ class TrackedHeaderScene(object):
             (" > ",          ARROW_COLOUR),
             (destination,   destination_color),
         ]
+        if flight.get("legs"):
+            segments.append((f"  Leg {flight['leg']}/{flight['legs']}", CALLSIGN_COLOUR))
 
         # Clear info row
         self.draw_square(0, INFO_ROW_TOP, screen.WIDTH, INFO_ROW_BOTTOM, colours.BLACK)

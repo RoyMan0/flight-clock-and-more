@@ -996,6 +996,80 @@ def now_playing_test():
 
 
 # ------------------------------------------------------------------
+# Trip — connecting flights followed by the Specific Flight Tracker
+# ------------------------------------------------------------------
+
+@api_bp.post("/flights/lookup")
+def flights_lookup():
+    """Departures of a flight number over the next two days (may use one FlightAware call)."""
+    from utilities.flight_search import LookupProblem, lookup
+    ident = (request.get_json(silent=True) or {}).get("ident", "")
+    try:
+        return jsonify(lookup(ident, _cfg().get_all_secrets() if _cfg() else {}))
+    except LookupProblem as e:
+        return jsonify({"error": str(e)}), 400
+
+
+def _trip_json():
+    from plugins.specific_flight_tracker.trip import date_text, get_trip
+    trip, legs = get_trip(), []
+    now_id = (trip.current() or {}).get("id")
+    for leg in trip.legs():
+        if leg["status"] == "waiting" and leg["sched_dep"] is None:
+            text = "Departure time is added the day before"
+        elif leg["status"] == "waiting":
+            text = "Looking for it" if leg["id"] == now_id and trip.is_due(leg) else "Waiting"
+        else:
+            text = {"airborne": "In the air", "landed": "Landed"}.get(leg["status"], "Didn't see it fly")
+        legs.append({"id": leg["id"], "ident": leg["ident"], "callsign": leg["callsign"], "origin": leg["origin"],
+                     "destination": leg["destination"], "status": leg["status"], "status_text": text,
+                     "when": leg["dep_text"] or date_text(leg["dep_date"])})
+    return {"legs": legs}
+
+
+@api_bp.get("/trip")
+def trip_get():
+    return jsonify(_trip_json())
+
+
+@api_bp.post("/trip/legs")
+def trip_add_leg():
+    """Body: one of /flights/lookup's flights, or {"ident", "dep_date"} for a date further out.
+    Turns the tracker on, since a trip does nothing without it."""
+    from plugins.specific_flight_tracker.trip import TripError, get_trip
+    from utilities.flight_search import LookupProblem, clean_ident, split_ident
+    data = request.get_json(silent=True) or {}
+    try:
+        if not data.get("callsign"):
+            split_ident(data.get("ident"))
+            data = {"ident": clean_ident(data.get("ident")), "dep_date": data.get("dep_date")}
+        get_trip().add(data)
+    except (TripError, LookupProblem) as e:
+        return jsonify({"error": str(e)}), 400
+    cfg, pid = _cfg(), "specific_flight_tracker"
+    if cfg:
+        plugin_cfg = cfg.get_plugin_config(pid)
+        cfg.save_plugin_config(pid, {**plugin_cfg, "enabled": True})     # also starts the poll thread
+        if _pm() and not plugin_cfg.get("enabled"):
+            _pm().reload_rotation()
+    return jsonify(_trip_json())
+
+
+@api_bp.delete("/trip/legs/<leg_id>")
+def trip_remove_leg(leg_id):
+    from plugins.specific_flight_tracker.trip import get_trip
+    get_trip().remove(leg_id)
+    return jsonify(_trip_json())
+
+
+@api_bp.delete("/trip")
+def trip_clear():
+    from plugins.specific_flight_tracker.trip import get_trip
+    get_trip().clear()
+    return jsonify(_trip_json())
+
+
+# ------------------------------------------------------------------
 # Snow Report — resort search + test with the unsaved settings
 # ------------------------------------------------------------------
 

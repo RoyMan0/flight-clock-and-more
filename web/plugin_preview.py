@@ -130,7 +130,7 @@ def render(pm, pid: str, unsaved: dict, secrets: dict) -> tuple:
         tmp.config["enabled"] = True
         wanted = [c.strip().upper() for c in config.get("tracked_callsigns", []) if str(c).strip()]
         with live._lock:
-            tmp._flights = {cs: copy.deepcopy(live._flights[cs]) for cs in wanted if cs in live._flights}
+            tmp._flights = {k: copy.deepcopy(i) for k, i in live._flights.items() if k in wanted or i["leg_id"]}
         if not tmp.has_content():
             new = [cs for cs in wanted if cs not in live._flights]
             if new:

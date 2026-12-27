@@ -18,6 +18,7 @@ from utilities.overhead import (
     FLIGHTAWARE_URL,
 )
 from core.config_manager import get_config as _get_config
+from plugins.specific_flight_tracker.trip import get_trip
 from scenes.trackedtopbar import TrackedTopBarScene
 from scenes.trackedheader import TrackedHeaderScene
 from scenes.trackedprogress import TrackedProgressScene
@@ -111,8 +112,10 @@ class _TrackedDisplay(
         self.frame += 1
 
 
-def _new_flight_entry():
+def _new_flight_entry(callsign: str, leg_id: str | None = None):
     return {
+        "callsign":       callsign,
+        "leg_id":         leg_id,        # set for the current leg of a trip (trip.py)
         "state":          STATE_IDLE,
         "data":           None,
         "last_polled":    0.0,
@@ -143,15 +146,17 @@ class SpecificFlightTrackerPlugin(BasePlugin):
         super().__init__(display_manager, config, secrets)
         self._display: _TrackedDisplay | None = None
         self._lock = Lock()
+        # Keyed by callsign for the watch list, "trip:<leg id>" for the trip's current leg (the
+        # same flight number can be on the list and on several legs)
         self._flights: dict[str, dict] = {}
         self._airport_db: dict = _load_airport_coords()
         self._poll_thread: Thread | None = None
 
         tracked = self.config.get("tracked_callsigns", [])
         for cs in tracked:
-            self._flights[cs.upper()] = _new_flight_entry()
+            self._flights[cs.upper()] = _new_flight_entry(cs.upper())
 
-        if self.enabled and tracked:
+        if self.enabled and (tracked or get_trip()):
             self._start_poll_thread()
 
     def _start_poll_thread(self):
@@ -171,35 +176,85 @@ class SpecificFlightTrackerPlugin(BasePlugin):
             if not self.enabled:
                 time.sleep(30)
                 continue
-            now = time.time()
-            for callsign in list(self._flights.keys()):
-                with self._lock:
-                    info = self._flights.get(callsign)
-                    if info is None:                    # removed in the settings meanwhile
-                        continue
-                    if info["state"] == STATE_COMPLETE and now - (info["completed_at"] or now) >= REARM_SECS:
-                        # Same number again tomorrow: start over with nothing left from this flight
-                        info = self._flights[callsign] = _new_flight_entry()
-                    state = info["state"]
-                    last_polled = info["last_polled"]
-
-                if state == STATE_COMPLETE:
-                    continue
-
-                interval = ACTIVE_POLL_INTERVAL if state == STATE_ACTIVE else IDLE_POLL_INTERVAL
-                if now - last_polled < interval:
-                    continue
-
-                try:
-                    self._poll_callsign(callsign)
-                except Exception:
-                    # One bad reply must not end the thread (nothing would be tracked until a restart)
-                    log.exception(f"[specific_flight_tracker] Poll failed for {callsign}")
-                    with self._lock:
-                        if callsign in self._flights:
-                            self._flights[callsign]["last_polled"] = now
-
+            self._poll_once()
             time.sleep(30)
+
+    def _poll_once(self):
+        try:
+            self._sync_trip()
+        except Exception:
+            log.exception("[specific_flight_tracker] Trip update failed")
+        now = time.time()
+        for key in list(self._flights.keys()):
+            with self._lock:
+                info = self._flights.get(key)
+                if info is None:                    # removed in the settings meanwhile
+                    continue
+                if info["state"] == STATE_COMPLETE and not info["leg_id"] and now - (info["completed_at"] or now) >= REARM_SECS:
+                    # Same number again tomorrow: start over with nothing left from this flight
+                    info = self._flights[key] = _new_flight_entry(info["callsign"])
+                state = info["state"]
+                last_polled = info["last_polled"]
+
+            if state == STATE_COMPLETE:
+                continue
+
+            interval = ACTIVE_POLL_INTERVAL if state == STATE_ACTIVE else IDLE_POLL_INTERVAL
+            if now - last_polled < interval:
+                continue
+
+            try:
+                self._poll_flight(key)
+            except Exception:
+                # One bad reply must not end the thread (nothing would be tracked until a restart)
+                log.exception(f"[specific_flight_tracker] Poll failed for {key}")
+                with self._lock:
+                    if key in self._flights:
+                        self._flights[key]["last_polled"] = now
+
+    # ── Trip (trip.py): only its current leg is tracked, from 30 min before departure ──
+
+    def _sync_trip(self):
+        """Fill in the times of legs saved by date, and make the current leg (if it's time
+        for it) the one "trip:" entry in _flights."""
+        trip = get_trip()
+        waiting = trip.needs_times()
+        if waiting:
+            from utilities.flight_search import find_on
+            found = find_on(waiting["ident"], waiting["dep_date"], _get_config().get_all_secrets(), trip.taken())
+            if found:
+                trip.set_times(waiting["id"], found)
+        leg = trip.current()
+        key = f"trip:{leg['id']}" if leg and trip.is_due(leg) else None
+        with self._lock:
+            for k in [k for k, i in self._flights.items() if i["leg_id"] and k != key]:
+                del self._flights[k]
+            if key and (key not in self._flights or self._flights[key]["callsign"] != leg["callsign"]):
+                self._flights[key] = _new_flight_entry(leg["callsign"], leg["id"])
+                log.info(f"[specific_flight_tracker] Trip: now looking for {leg['callsign']}")
+
+    def _callsign(self, key: str) -> str:
+        with self._lock:
+            return self._flights[key]["callsign"]
+
+    def _leg(self, key: str) -> dict | None:
+        """The trip leg behind a "trip:" entry, or None for the watch list."""
+        with self._lock:
+            leg_id = self._flights[key]["leg_id"]
+        return next((leg for leg in get_trip().legs() if leg["id"] == leg_id), None) if leg_id else None
+
+    def _leg_route(self, leg: dict) -> dict:
+        """The route of a trip leg: already known, so no credits; FlightStats (free) adds the
+        actual departure and the latest arrival estimate."""
+        route = {"dep_iata": leg["origin"], "arr_iata": leg["destination"], "plane_type": "",
+                 "sched_dep": leg["sched_dep"], "actual_dep": None, "sched_arr": leg["sched_arr"],
+                 "est_arr": leg["est_arr"] or leg["sched_arr"], "lat": None, "lng": None, "alt": 0, "speed": 0}
+        try:
+            from utilities.flight_search import live_times
+            route.update({k: v for k, v in live_times(leg).items() if v})
+        except Exception as e:
+            log.debug(f"[specific_flight_tracker] live times for {leg['ident']}: {e}")
+        return route
 
     # ── Position: adsb.lol callsign → adsb.lol area → OpenSky ───────────────
 
@@ -261,15 +316,16 @@ class SpecificFlightTrackerPlugin(BasePlugin):
 
     # ── Route/schedule: adsbdb → FlightStats → AirLabs → FlightAware ────────
 
-    def _route_expired(self, callsign: str) -> bool:
+    def _route_expired(self, key: str) -> bool:
         with self._lock:
-            info = self._flights[callsign]
+            info = self._flights[key]
             return time.time() >= info["route_expires"]       # 0 until the first lookup
 
-    def _fetch_adsbdb_iata(self, callsign: str) -> str | None:
+    def _fetch_adsbdb_iata(self, key: str) -> str | None:
         """Query adsbdb for airline IATA code (needed for FlightStats). Caches result."""
+        callsign = self._callsign(key)
         with self._lock:
-            cached = self._flights[callsign].get("airline_iata")
+            cached = self._flights[key].get("airline_iata")
         if cached:
             return cached
         try:
@@ -281,7 +337,7 @@ class SpecificFlightTrackerPlugin(BasePlugin):
                 iata = (fr.get("airline") or {}).get("iata", "") or ""
                 if iata:
                     with self._lock:
-                        self._flights[callsign]["airline_iata"] = iata
+                        self._flights[key]["airline_iata"] = iata
                     log.debug(f"[specific_flight_tracker] adsbdb airline IATA={iata} for {callsign}")
                     return iata
         except Exception as e:
@@ -308,7 +364,7 @@ class SpecificFlightTrackerPlugin(BasePlugin):
                 return data
             log.info(f"[specific_flight_tracker] AirLabs: no data for {callsign}")
         except Exception as e:
-            log.warning(f"[specific_flight_tracker] AirLabs failed for {callsign}: {e}")
+            log.warning(f"[specific_flight_tracker] AirLabs failed for {callsign}: {type(e).__name__}")   # not {e}: it has the key in it
         return None
 
     def _fetch_flightaware(self, callsign: str) -> dict | None:
@@ -370,13 +426,22 @@ class SpecificFlightTrackerPlugin(BasePlugin):
             "lat": None, "lng": None, "alt": 0, "speed": 0,
         }
 
-    def _poll_route(self, callsign: str):
+    def _poll_route(self, key: str):
         """Tiered route/schedule fetch: adsbdb → FlightStats → AirLabs → FlightAware."""
-        if not self._route_expired(callsign):
+        if not self._route_expired(key):
+            return
+        callsign, leg = self._callsign(key), self._leg(key)
+
+        if leg is not None and leg["origin"] and leg["destination"]:
+            route = self._leg_route(leg)
+            with self._lock:
+                info = self._flights[key]
+                info["route_data"], info["route_expires"] = route, time.time() + ROUTE_RETRY_SECS
+                info["arr_time_ts"] = route["est_arr"]
             return
 
         # Tier 0: adsbdb — airline IATA lookup (enables FlightStats)
-        airline_iata = self._fetch_adsbdb_iata(callsign)
+        airline_iata = self._fetch_adsbdb_iata(key)
 
         # Tier 1: FlightStats — schedule timing (free, no quota)
         fs_result = None
@@ -389,7 +454,7 @@ class SpecificFlightTrackerPlugin(BasePlugin):
         # Tier 2: AirLabs — skip only when FlightStats succeeded AND we already
         # have aircraft type cached (first fetch always calls AirLabs to populate type/reg)
         with self._lock:
-            cached_type = self._flights[callsign].get("plane_type", "")
+            cached_type = self._flights[key].get("plane_type", "")
         al_data = None
         if not fs_result or not fs_result.get("time_estimated_arrival") or not cached_type:
             al_data = self._fetch_airlabs(callsign)
@@ -452,7 +517,7 @@ class SpecificFlightTrackerPlugin(BasePlugin):
         if not route:
             log.info(f"[specific_flight_tracker] No route data for {callsign} from any source")
             with self._lock:
-                self._flights[callsign]["route_expires"] = time.time() + ROUTE_RETRY_SECS
+                self._flights[key]["route_expires"] = time.time() + ROUTE_RETRY_SECS
             return
 
         now = time.time()
@@ -460,7 +525,7 @@ class SpecificFlightTrackerPlugin(BasePlugin):
         expires = max(est_arr + 7200, now + ROUTE_CACHE_TTL) if est_arr else now + ROUTE_CACHE_TTL
 
         with self._lock:
-            info = self._flights[callsign]
+            info = self._flights[key]
             info["route_data"]    = route
             info["route_expires"] = expires
             if est_arr and not info["arr_time_ts"]:
@@ -473,23 +538,26 @@ class SpecificFlightTrackerPlugin(BasePlugin):
 
     # ── Polling orchestration ─────────────────────────────────────────────────
 
-    def _poll_callsign(self, callsign: str):
+    def _poll_flight(self, key: str):
         # Position first: it's free. The route lookups can cost AirLabs / FlightAware
         # credits, so they wait until the flight is actually in the air.
+        callsign, leg = self._callsign(key), self._leg(key)
         pos = self._get_position(callsign)
+        if leg is not None and pos and not pos.get("on_ground") and get_trip().too_early(leg):
+            pos = None                       # still the previous flight with this number
         with self._lock:
-            state = self._flights[callsign]["state"]
+            state = self._flights[key]["state"]
 
         if pos and pos.get("on_ground"):
-            self._handle_on_ground(callsign)
+            self._handle_on_ground(key)
             return
         if pos is None:
-            self._handle_no_response(callsign)
+            self._handle_no_response(key)
             return
 
-        self._poll_route(callsign)
+        self._poll_route(key)
         with self._lock:
-            route = self._flights[callsign]["route_data"]
+            route = self._flights[key]["route_data"]
 
         if state == STATE_IDLE:
             log.info(f"[specific_flight_tracker] {callsign} found via position API while IDLE")
@@ -529,14 +597,15 @@ class SpecificFlightTrackerPlugin(BasePlugin):
             merged = {**pos,
                       "plane_type":   _aircraft_info.get("icao_type", ""),
                       "registration": _aircraft_info.get("registration", "") or pos.get("r", "")}
-        self._handle_active_response(callsign, merged)
+        self._handle_active_response(key, merged)
 
-    def _handle_no_response(self, callsign: str):
+    def _handle_no_response(self, key: str):
         now = time.time()
         with self._lock:
-            info = self._flights[callsign]
+            info = self._flights[key]
             info["last_polled"] = now
             info["ground_hits"] = 0
+            callsign = info["callsign"]
             if info["state"] == STATE_ACTIVE:
                 # Coverage has gaps: keep the last position through a few missed polls
                 info["misses"] += 1
@@ -550,21 +619,24 @@ class SpecificFlightTrackerPlugin(BasePlugin):
                     info["data"] = None
                     log.info(f"[specific_flight_tracker] {callsign} -> IDLE (no data)")
 
-    def _handle_on_ground(self, callsign: str):
+    def _handle_on_ground(self, key: str):
         """Seen on the ground: landed if it was flying (twice in a row, in case of a bad
         report), otherwise it just hasn't left yet."""
-        now = time.time()
+        now, leg = time.time(), self._leg(key)
         with self._lock:
-            info = self._flights[callsign]
+            info = self._flights[key]
             info["last_polled"] = now
-            if info["state"] == STATE_ACTIVE:
+            # A leg can have been in the air before a restart or a gap in coverage
+            if info["state"] == STATE_ACTIVE or (leg and leg["status"] == "airborne"):
                 info["ground_hits"] += 1
                 if info["ground_hits"] >= 2:
-                    self._complete(callsign, info, now)
+                    self._complete(info["callsign"], info, now)
 
     @staticmethod
     def _complete(callsign: str, info: dict, now: float):
         """Landed. Call with the lock held."""
+        if info["leg_id"]:
+            get_trip().note_landed(info["leg_id"])       # _sync_trip moves on to the next leg
         info["state"] = STATE_COMPLETE
         info["data"] = None
         info["completed_at"] = now
@@ -592,14 +664,14 @@ class SpecificFlightTrackerPlugin(BasePlugin):
         if delay_min <= 480:     return colours.LIGHT_PURPLE
         return colours.LIGHT_DARK_BLUE
 
-    def _handle_active_response(self, callsign: str, data: dict):
+    def _handle_active_response(self, key: str, data: dict):
         """Build display entry from merged position+route dict and update flight state."""
-        now = time.time()
+        now, callsign = time.time(), self._callsign(key)
         lat = data.get("lat")
         lng = data.get("lng")
 
         if lat is None or lng is None:
-            self._handle_no_response(callsign)
+            self._handle_no_response(key)
             return
 
         dep_iata     = data.get("dep_iata", "")
@@ -611,22 +683,22 @@ class SpecificFlightTrackerPlugin(BasePlugin):
 
         # Use cached plane_type/registration as fallback when position APIs don't supply them
         with self._lock:
-            cached_type = self._flights[callsign].get("plane_type", "")
-            cached_reg  = self._flights[callsign].get("registration", "")
+            cached_type = self._flights[key].get("plane_type", "")
+            cached_reg  = self._flights[key].get("registration", "")
         plane_type   = plane_type or cached_type
         registration = data.get("registration", "") or cached_reg
 
         # Update cache whenever we get a better (non-empty) value
         with self._lock:
             if plane_type:
-                self._flights[callsign]["plane_type"] = plane_type
+                self._flights[key]["plane_type"] = plane_type
             if registration:
-                self._flights[callsign]["registration"] = registration
+                self._flights[key]["registration"] = registration
 
         # Estimate VS from altitude change if the API didn't report it
         with self._lock:
-            last_alt    = self._flights[callsign].get("last_altitude")
-            last_alt_ts = self._flights[callsign].get("last_alt_ts")
+            last_alt    = self._flights[key].get("last_altitude")
+            last_alt_ts = self._flights[key].get("last_alt_ts")
         if vertical_speed == 0 and altitude and last_alt is not None and last_alt_ts is not None:
             elapsed_min = (now - last_alt_ts) / 60.0
             if elapsed_min >= 0.5:  # need at least 30s between samples
@@ -653,7 +725,7 @@ class SpecificFlightTrackerPlugin(BasePlugin):
             dist_remaining = haversine(lat, lng, arr_coords[0], arr_coords[1], _get_config().get("location", "units", default="imperial"))
 
         with self._lock:
-            info = self._flights[callsign]
+            info = self._flights[key]
             existing_total = info.get("total_distance")
 
             if existing_total is None and dep_coords and arr_coords:
@@ -688,7 +760,7 @@ class SpecificFlightTrackerPlugin(BasePlugin):
         }
 
         with self._lock:
-            info = self._flights[callsign]
+            info = self._flights[key]
             info["state"]         = STATE_ACTIVE
             info["data"]          = display_entry
             info["last_polled"]   = now
@@ -698,6 +770,9 @@ class SpecificFlightTrackerPlugin(BasePlugin):
             info["ground_hits"]   = 0
             if arr_ts:
                 info["arr_time_ts"] = arr_ts
+            leg_id = info["leg_id"]
+        if leg_id:
+            get_trip().note_airborne(leg_id, arr_ts)
 
         log.info(
             f"[specific_flight_tracker] {callsign} -> ACTIVE "
@@ -708,9 +783,14 @@ class SpecificFlightTrackerPlugin(BasePlugin):
     def _build_display_data(self) -> list:
         result = []
         with self._lock:
-            for cs, info in self._flights.items():
-                if info["state"] == STATE_ACTIVE and info["data"]:
-                    result.append(info["data"])
+            active = [i for i in self._flights.values() if i["state"] == STATE_ACTIVE and i["data"]]
+        on_trip = {i["callsign"] for i in active if i["leg_id"]}
+        for info in active:
+            if info["leg_id"]:
+                n, total = get_trip().position(info["leg_id"])
+                result.append({**info["data"], "leg": n, "legs": total} if n and total > 1 else info["data"])
+            elif info["callsign"] not in on_trip:        # on the list as well: show it once
+                result.append(info["data"])
         return result
 
     def update(self):
@@ -790,9 +870,9 @@ class SpecificFlightTrackerPlugin(BasePlugin):
         with self._lock:
             for cs in new_callsigns:
                 if cs not in self._flights:
-                    self._flights[cs] = _new_flight_entry()
-            for cs in list(self._flights.keys()):
-                if cs not in new_callsigns:
-                    del self._flights[cs]
-        if self.enabled and new_callsigns:
+                    self._flights[cs] = _new_flight_entry(cs)
+            for key, info in list(self._flights.items()):
+                if key not in new_callsigns and not info["leg_id"]:
+                    del self._flights[key]
+        if self.enabled and (new_callsigns or get_trip()):
             self._start_poll_thread()

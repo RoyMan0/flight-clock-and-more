@@ -639,6 +639,57 @@
               </div>
               <p class="text-muted small mb-0 ms-4">Tracks named callsigns globally using AirLabs. Shows a progress bar and stats in the normal rotation.</p>
             </div>
+            <!-- Trip: connecting flights, followed one after the other (saved right away) -->
+            <div class="col-12">
+              <label class="form-label" for="tripNumber">Trip <span class="text-muted small">(add each flight in turn; the clock follows them one after the other)</span></label>
+              <div class="input-group" style="max-width:420px">
+                <input type="text" id="tripNumber" class="form-control bg-dark text-light border-secondary" placeholder="Flight number, e.g. UA1134"
+                       autocapitalize="characters" autocomplete="off" x-model="trip.q" @keydown.enter.prevent="tripLookup()">
+                <button type="button" class="btn btn-outline-info" @click="tripLookup()" :disabled="trip.looking || !trip.q.trim()">
+                  <span class="spinner-border spinner-border-sm me-1" x-show="trip.looking"></span>Look up
+                </button>
+              </div>
+              <div class="small text-danger mt-1" x-show="trip.error" x-text="trip.error"></div>
+
+              <div class="border border-secondary rounded p-2 mt-2" style="max-width:560px" x-show="trip.results">
+                <div class="small text-muted" x-show="!(trip.results || []).length">No departures found in the next two days.</div>
+                <template x-for="(f, i) in (trip.results || [])" :key="i">
+                  <div class="d-flex align-items-center gap-2 py-1">
+                    <div class="flex-grow-1 small">
+                      <strong x-text="(f.origin || '?') + ' → ' + (f.destination || '?')"></strong>
+                      <span class="ms-1" x-text="f.dep_text"></span>
+                      <span class="badge bg-success ms-1" x-show="f.airborne">In the air</span>
+                      <span class="text-muted ms-1" x-show="f.callsign !== f.ident" x-text="'(flies as ' + f.callsign + ')'"></span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-success flex-shrink-0" @click="tripAdd(f)" :disabled="trip.busy"
+                            x-text="trip.legs.length ? '+ Leg' : 'Track'"></button>
+                  </div>
+                </template>
+                <div class="d-flex flex-wrap align-items-center gap-2 pt-2 small">
+                  <label for="tripDate">Flying later than that? Pick the date:</label>
+                  <input type="date" id="tripDate" class="form-control form-control-sm bg-dark text-light border-secondary w-auto" x-model="trip.date">
+                  <button type="button" class="btn btn-sm btn-outline-success" @click="tripAdd({ ident: trip.q, dep_date: trip.date })"
+                          :disabled="trip.busy || !trip.date" x-text="trip.legs.length ? '+ Leg' : 'Track'"></button>
+                </div>
+              </div>
+
+              <div class="mt-2" style="max-width:560px" x-show="trip.legs.length">
+                <template x-for="(leg, i) in trip.legs" :key="leg.id">
+                  <div class="d-flex align-items-center gap-2 border-bottom border-secondary py-1" :class="{ 'opacity-50': ['landed', 'missed'].includes(leg.status) }">
+                    <span class="text-muted small" x-text="'Leg ' + (i + 1)"></span>
+                    <div class="flex-grow-1 small">
+                      <strong class="font-monospace" x-text="leg.ident"></strong>
+                      <span class="ms-1" x-show="leg.origin" x-text="leg.origin + ' → ' + leg.destination"></span>
+                      <span class="ms-1" x-text="leg.when"></span>
+                      <div :class="leg.status === 'airborne' ? 'text-success' : 'text-muted'" x-text="leg.status_text"></div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-danger py-0 flex-shrink-0" @click="tripRemove(leg.id)" title="Remove this flight">✕</button>
+                  </div>
+                </template>
+                <button type="button" class="btn btn-sm btn-link text-muted px-0" x-show="trip.legs.length > 1" @click="tripRemove()">Clear the trip</button>
+              </div>
+              <div class="text-muted" style="font-size:.75rem">Each flight appears on the clock once it's in the air. With a FlightAware key, a look-up uses one call (about half a cent of your monthly budget).</div>
+            </div>
             <div class="col-12">
               <label class="form-label">Tracked Callsigns <span class="text-muted small">(comma-separated, e.g. UAL2345, SWA123)</span></label>
               <input type="text" class="form-control bg-dark text-light border-secondary"
@@ -2684,6 +2735,7 @@ function configPage() {
     teamTab: '',
     transit: { agencies: [], ui: [], routesCache: {}, status: '', statusError: false, loading: false, preview: null },
     worldClock: { cities: [], filter: '', preview: null, status: '', saved: false },
+    trip: { q: '', date: '', results: null, legs: [], error: '', looking: false, busy: false },
     snow: { q: '', results: [], searching: false, test: null, testing: false, saved: false, _timer: null,
             metricList: [
               { key: 'new', label: 'New snow', note: '(white when it\'s a powder day, 6"+)' },
@@ -2756,6 +2808,10 @@ function configPage() {
       // browser auto-picks the first option (Africa/Abidjan).
       await Promise.all([this.loadAll(), this.loadBtDevices()]);
       await this.loadTimezones();
+      if ('specific_flight_tracker' in this.pluginConfigs) {
+        this._tripCall('GET', '/api/trip');
+        setInterval(() => { if (!document.hidden) this._tripCall('GET', '/api/trip'); }, 60000);
+      }
     },
 
     async loadTimezones() {
@@ -3500,6 +3556,36 @@ function configPage() {
     },
 
     // ---------------- Snow Report ----------------
+
+    async _tripCall(method, url, body) {
+      const quiet = method === 'GET';            // the minute-by-minute refresh doesn't touch messages
+      if (!quiet) this.trip.error = '';
+      try {
+        const res = await fetch(url, { method, headers: {'Content-Type': 'application/json'}, body: body && JSON.stringify(body) });
+        const data = await res.json();
+        if (!res.ok) { this.trip.error = data.error || 'Something went wrong.'; return null; }
+        if (data.legs) this.trip.legs = data.legs;
+        return data;
+      } catch (e) { if (!quiet) this.trip.error = "Couldn't reach the clock."; return null; }
+    },
+
+    async tripLookup() {
+      this.trip.looking = true; this.trip.results = null;
+      const data = await this._tripCall('POST', '/api/flights/lookup', { ident: this.trip.q });
+      if (data) this.trip.results = data.flights;
+      this.trip.looking = false;
+    },
+
+    async tripAdd(flight) {
+      this.trip.busy = true;
+      if (await this._tripCall('POST', '/api/trip/legs', flight)) {
+        this.pluginConfigs.specific_flight_tracker.enabled = true;      // the server switched it on
+        Object.assign(this.trip, { q: '', date: '', results: null });
+      }
+      this.trip.busy = false;
+    },
+
+    tripRemove(id) { return this._tripCall('DELETE', id ? '/api/trip/legs/' + id : '/api/trip'); },
 
     searchSnow() {
       clearTimeout(this.snow._timer);
