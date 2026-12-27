@@ -136,9 +136,10 @@ class ClockWeatherPlugin(BasePlugin):
 
         days = []
         today = datetime.now().astimezone().date()
-        from scenes.daysforecast import current_forecast
+        from scenes.daysforecast import current_forecast, icons_animated, is_night_entry
         kind, entries = current_forecast()          # the next days, or the next parts of the day
         out["forecast_kind"] = kind
+        out["animated_icons"] = icons_animated()
         for day in entries or []:
             try:
                 local = datetime.fromisoformat(day["startTime"])
@@ -147,7 +148,7 @@ class ClockWeatherPlugin(BasePlugin):
                 v = day["values"]
                 days.append({"day": day.get("label") or local.strftime("%a"), "code": v.get("weatherCodeFullDay"),
                              "max": round(v["temperatureMax"]), "min": round(v["temperatureMin"]),
-                             "night": bool(day.get("night"))})
+                             "night": is_night_entry(day, sset)})
             except Exception:
                 continue
             if len(days) == 3:

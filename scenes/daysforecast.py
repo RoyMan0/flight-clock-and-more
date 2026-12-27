@@ -1,10 +1,8 @@
-import os
-from utilities.paths import APP_ROOT   # bundled assets; the working folder is the data folder on the Mac
 from datetime import datetime, timedelta
-from PIL import Image
 
 from utilities.animator import Animator
 from setup import colours, fonts, frames, screen
+from utilities import weather_icons
 from utilities.temperature import get_forecast_cached, get_period_forecast_cached
 from config import NIGHT_START, NIGHT_END
 from rgbmatrix import graphics
@@ -52,6 +50,26 @@ def forecast_choice(now=None) -> str:
     return "periods" if inside else "days"
 
 
+def icons_animated() -> bool:
+    """plugins.clock_weather.animated_icons (default on)."""
+    try:
+        from core.config_manager import get_config
+        return bool((get_config().get_plugin_config("clock_weather") or {}).get("animated_icons", True))
+    except Exception:
+        return True
+
+
+def is_night_entry(day, sunset) -> bool:
+    """Should this forecast entry show the moon? Nite, and today's once the sun has set."""
+    if "label" in day:
+        return bool(day.get("night"))
+    try:
+        is_today = datetime.fromisoformat(day["startTime"]).date() == datetime.now().date()
+    except (KeyError, ValueError):
+        return False
+    return is_today and weather_icons.is_dark_today(sunset)
+
+
 def current_forecast():
     """(choice, entries) for the bottom row. Day parts fall back to the daily forecast
     until the hourly one has arrived."""
@@ -68,12 +86,36 @@ class DaysForecastScene(object):
         self._redraw_forecast = True
         self._last_hour = None
         self._shown_choice = None
+        self._icons = []               # animated icons on screen: (x, icon, last colour per pixel)
+        self._shown_look = None        # (animated?, after sunset?) as last drawn
         self._retry_at = None          # day parts wanted but not fetched yet: look again then
 
     @Animator.KeyFrame.add(0)
     def _forecast_on_reset(self):
         """Fired by reset_scene() so forecast redraws after a canvas clear."""
         self._redraw_forecast = True
+        self._icons = []
+
+    def _paint_icon(self, icon_x, icon, last):
+        """Draw one icon, only touching pixels that changed since `last` (updated here)."""
+        if icons_animated():
+            source = weather_icons.pixels(icon, self.frame * frames.PERIOD)
+        else:
+            img = weather_icons.load(icon)
+            px = img.load()
+            source = ((x, y) + px[x, y] for y in range(img.height) for x in range(img.width))
+        for x, y, r, g, b in source:
+            if last.get((x, y)) != (r, g, b):
+                last[(x, y)] = (r, g, b)
+                self.canvas.SetPixel(icon_x + x, ICON_POSITION + y, r, g, b)
+
+    @Animator.KeyFrame.add(1)
+    def _forecast_animate(self, count):
+        # Not while the row is waiting to be redrawn: the canvas may have been cleared
+        if self._redraw_forecast or getattr(self, "_iss_active", False) or len(self._data):
+            return
+        for icon_x, icon, last in self._icons:
+            self._paint_icon(icon_x, icon, last)
 
     @Animator.KeyFrame.add(frames.PER_SECOND * 1)
     def day(self, count):
@@ -96,7 +138,13 @@ class DaysForecastScene(object):
         choice = forecast_choice()
 
         retry = self._retry_at is not None and datetime.now() >= self._retry_at
-        if self._last_hour != current_hour or self._redraw_forecast or choice != self._shown_choice or retry:
+        animate = icons_animated()
+        sunset = getattr(self, "today_sunset", None)
+        look = (animate, weather_icons.is_dark_today(sunset))
+        if (self._last_hour != current_hour or self._redraw_forecast or choice != self._shown_choice or retry
+                or look != self._shown_look):
+            self._icons = []
+            self._shown_look = look
             if self._last_hour is not None:
                 self.draw_square(0, 12, 64, 32, colours.BLACK)
 
@@ -104,6 +152,7 @@ class DaysForecastScene(object):
             shown, forecast = current_forecast()
 
             if not forecast:
+                self._redraw_forecast = True        # draw it as soon as there is one
                 return
             self._shown_choice = choice
             self._retry_at = datetime.now() + timedelta(seconds=30) if shown != choice else None
@@ -132,10 +181,8 @@ class DaysForecastScene(object):
                 
                 # Format the display data
                 day_name = day.get("label") or local_time.strftime("%a")
-                icon = day["values"]["weatherCodeFullDay"]
-                if day.get("night") and os.path.exists(os.path.join(APP_ROOT, "icons", f"{icon}1.png")):
-                    icon = f"{icon}1"                       # the night icon (moon) for Nite
-                
+                icon = weather_icons.choose(day["values"]["weatherCodeFullDay"], is_night_entry(day, sunset))
+
                 min_temp = f"{day['values']['temperatureMin']:.0f}"
                 max_temp = f"{day['values']['temperatureMax']:.0f}"
 
@@ -154,22 +201,11 @@ class DaysForecastScene(object):
                 graphics.DrawText(self.canvas, TEXT_FONT, day_x, DAY_POSITION, DAY_COLOUR, day_name)
 
                 # Draw icon
-                try:
-                    image = Image.open(os.path.join(APP_ROOT, "icons", f"{icon}.png"))
-                    try:
-                        resample = Image.Resampling.LANCZOS
-                    except AttributeError:
-                        resample = Image.ANTIALIAS
-                    image.thumbnail((ICON_SIZE, ICON_SIZE), resample)
-                    # Draw pixel-by-pixel (avoids Pillow/rgbmatrix unsafe_ptrs crash)
-                    rgb = image.convert("RGB")
-                    pixels = rgb.load()
-                    w, h = rgb.size
-                    for py in range(h):
-                        for px in range(w):
-                            r, g, b = pixels[px, py]
-                            self.canvas.SetPixel(px + icon_x, py + ICON_POSITION, r, g, b)
-                except FileNotFoundError:
+                if weather_icons.load(icon) is not None:
+                    self._paint_icon(icon_x, icon, {})
+                    if animate:
+                        self._icons.append((icon_x, icon, {}))
+                else:
                     # Fallback: draw a small colored square by weather category
                     wc = int(icon) if str(icon).isdigit() else 0
                     if wc == 1000:

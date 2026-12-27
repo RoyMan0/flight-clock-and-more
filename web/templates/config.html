@@ -341,6 +341,13 @@
               </div>
             </div>
             <div class="col-12">
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" id="cwAnimIcons" x-model="pluginConfigs.clock_weather.animated_icons">
+                <label class="form-check-label" for="cwAnimIcons">Animated weather icons</label>
+              </div>
+              <div class="text-muted" style="font-size:.75rem">The sun glows, clouds drift, rain and snow fall. The moon shows its real phase.</div>
+            </div>
+            <div class="col-12">
               <label class="form-label">Alert Features</label>
               <div class="d-flex flex-wrap gap-3">
                 <template x-for="[key, label] in [
@@ -895,6 +902,12 @@
               <div class="form-check form-switch">
                 <input class="form-check-input" type="checkbox" id="snowMorningOnly" x-model="pluginConfigs.snow_report.morning_only">
                 <label class="form-check-label" for="snowMorningOnly">Mornings only (6–10 am)</label>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" id="snowAnimIcons" x-model="pluginConfigs.snow_report.animated_icons">
+                <label class="form-check-label" for="snowAnimIcons">Animated weather icons</label>
               </div>
             </div>
 
@@ -2640,7 +2653,7 @@ function configPage() {
   return {
     pluginOrder: [],
     pluginConfigs: {
-      clock_weather:           { forecast_mode: 'days', forecast_periods_start: '05:00', forecast_periods_end: '10:00' },
+      clock_weather:           { animated_icons: true, forecast_mode: 'days', forecast_periods_start: '05:00', forecast_periods_end: '10:00' },
       flight_tracker:          { sound: true },
       specific_flight_tracker: { tracked_callsigns: [] },
       stock_ticker:            { etf_symbols: [], stock_symbols: [] },
@@ -2842,7 +2855,7 @@ function configPage() {
       }
       if (cfgs.snow_report) {
         const sr = { display_mode: 'cards', transition: 'scroll', seconds_per_resort: 8,
-                     hide_closed: false, morning_only: false, scroll_speed: 1, ...cfgs.snow_report };
+                     hide_closed: false, morning_only: false, animated_icons: true, scroll_speed: 1, ...cfgs.snow_report };
         sr.new_windows = (sr.new_windows || [String(sr.new_window || '24')]).map(String);
         delete sr.new_window;
         sr.metrics = { new: true, base: true, runs: true, lifts: true, temp: true, forecast: true, ...(sr.metrics || {}) };
@@ -2852,7 +2865,7 @@ function configPage() {
         cfgs.snow_report = sr;
       }
       if (cfgs.clock_weather) {
-        cfgs.clock_weather = { forecast_mode: 'days', forecast_periods_start: '05:00', forecast_periods_end: '10:00', ...cfgs.clock_weather };
+        cfgs.clock_weather = { animated_icons: true, forecast_mode: 'days', forecast_periods_start: '05:00', forecast_periods_end: '10:00', ...cfgs.clock_weather };
       }
       if (cfgs.flight_tracker && !Array.isArray(cfgs.flight_tracker.blocked)) cfgs.flight_tracker.blocked = [];
       this.pluginConfigs = cfgs;

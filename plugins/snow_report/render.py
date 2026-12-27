@@ -22,6 +22,7 @@ from datetime import date
 from PIL import Image
 
 from plugins.transit.render import _bdf_draw, _bdf_width, _parse_bdf
+from utilities import weather_icons
 from utilities.paths import APP_ROOT
 
 MATRIX_W, MATRIX_H = 64, 32
@@ -56,22 +57,15 @@ _ICON_RULES = (
     ("HEAVY_SNOW", "5101"), ("LIGHT_SNOW", "5100"), ("FLURR", "5001"), ("SNOW", "5000"),
     ("DRIZZLE", "4000"), ("LIGHT_RAIN", "4200"), ("HEAVY_RAIN", "4201"), ("RAIN", "4001"), ("SHOWER", "4000"),
     ("FOG", "2000"), ("MIST", "2000"), ("HAZE", "2000"),
+    ("PARTLY", "1101"), ("SLIGHTLY_CLOUD", "1101"),       # before CLOUDY, which they contain
     ("MOSTLY_CLOUD", "1102"), ("OVERCAST", "1001"), ("CLOUDY", "1001"),
-    ("PARTLY", "1101"), ("SLIGHTLY_CLOUD", "1101"), ("MOSTLY_SUN", "1100"), ("MOSTLY_CLEAR", "1100"),
+    ("MOSTLY_SUN", "1100"), ("MOSTLY_CLEAR", "1100"),
     ("SUN", "1000"), ("CLEAR", "1000"),
 )
-_icons: dict = {}
 
-
-def icon_for(wtype: str):
+def icon_code(wtype: str) -> str:
     t = (wtype or "").upper()
-    code = next((c for k, c in _ICON_RULES if k in t), "1101")
-    if code not in _icons:
-        try:
-            _icons[code] = Image.open(os.path.join(APP_ROOT, "icons", f"{code}.png")).convert("RGB")
-        except OSError:
-            _icons[code] = None
-    return _icons[code]
+    return next((c for k, c in _ICON_RULES if k in t), "1101")
 
 
 # ------------------------------------------------------------------
@@ -217,10 +211,10 @@ def _draw_line(img, y, kind, args, rep, window, units, frame):
         _bar(img, RIGHT_X, 63, y + 6, pct / 100)
 
 
-def draw_left(img, rep: dict, units: str, show_temp: bool):
-    icon = icon_for((rep.get("weather") or {}).get("type"))
-    if icon is not None:
-        img.paste(icon, (ICON_X, 9))
+def draw_left(img, rep: dict, units: str, show_temp: bool, icon_t=None):
+    """icon_t: seconds, for an animated icon; None = still."""
+    weather_icons.paste(img, icon_code((rep.get("weather") or {}).get("type")), ICON_X, 9, icon_t,
+                        x_max=RIGHT_X - 2)              # a swaying cloud stays off the stats
     if show_temp:
         w = rep.get("weather") or {}
         hi, lo = temp(w.get("high"), units), temp(w.get("low"), units)
@@ -231,16 +225,16 @@ def draw_left(img, rep: dict, units: str, show_temp: bool):
             _centre(img, cx, 26, lo, COL_LOW)
 
 
-def render_lines_page(rep, name, lines, window, units, show_temp, frame) -> Image.Image:
+def render_lines_page(rep, name, lines, window, units, show_temp, frame, icon_t=None) -> Image.Image:
     img = Image.new("RGB", (MATRIX_W, MATRIX_H), (0, 0, 0))
     draw_header(img, name, rep.get("open"))
-    draw_left(img, rep, units, show_temp)
+    draw_left(img, rep, units, show_temp, icon_t)
     for (kind, args), y in zip(lines, LINE_Y):
         _draw_line(img, y, kind, args, rep, window, units, frame)
     return img
 
 
-def render_forecast_page(rep, name, units) -> Image.Image:
+def render_forecast_page(rep, name, units, icon_t=None) -> Image.Image:
     img = Image.new("RGB", (MATRIX_W, MATRIX_H), (0, 0, 0))
     draw_header(img, name, rep.get("open"))
     days = (rep.get("forecast") or [])[1:4] or (rep.get("forecast") or [])[:3]
@@ -252,9 +246,7 @@ def render_forecast_page(rep, name, units) -> Image.Image:
             label = "---"
         cx = x0 + 10
         _centre(img, cx - 0.5, 9, label, COL_DAY)
-        icon = icon_for(d.get("type"))
-        if icon is not None:
-            img.paste(icon, (cx - 5, 16))
+        weather_icons.paste(img, icon_code(d.get("type")), cx - 5, 16, icon_t, x_min=x0, x_max=x0 + 20)
         if d.get("snow"):
             val, col = depth(d["snow"], units), (COL_POWDER if is_powder(d["snow"]) else COL_NEW)
             if val in ('0"', "0cm"):
@@ -274,10 +266,11 @@ def card_pages(rep, name, metrics, window, units) -> list:
     return pages
 
 
-def render_page(rep, name, page, window, units, show_temp, frame) -> Image.Image:
+def render_page(rep, name, page, window, units, show_temp, frame, animate=False) -> Image.Image:
+    icon_t = frame / 10 if animate else None            # drawn 10 times a second
     if page[0] == "forecast":
-        return render_forecast_page(rep, name, units)
-    return render_lines_page(rep, name, page[1], window, units, show_temp, frame)
+        return render_forecast_page(rep, name, units, icon_t)
+    return render_lines_page(rep, name, page[1], window, units, show_temp, frame, icon_t)
 
 
 def render_error(name: str, message: str) -> Image.Image:

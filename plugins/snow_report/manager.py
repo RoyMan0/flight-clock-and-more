@@ -274,7 +274,8 @@ class SnowReportPlugin(BasePlugin):
         if page[0] == "error":
             return R.render_error(name, rep.get("error") or "No data")
         return R.render_page(rep, name, page, windows_of(self.config), units(),
-                             metrics_of(self.config).get("temp", True), self._frame)
+                             metrics_of(self.config).get("temp", True), self._frame,
+                             animate=bool(self.config.get("animated_icons", True)))
 
     def _draw_cards(self):
         if not self._seq:
@@ -341,6 +342,7 @@ class SnowReportPlugin(BasePlugin):
         if not ents:
             return None
         out = {"mode": self._mode(), "units": units(), "windows": windows_of(self.config),
+               "animated_icons": bool(self.config.get("animated_icons", True)),
                "resorts": [{"name": display_name(r, rep), **{k: rep.get(k) for k in (
                    "id", "open", "opening_date", "base_cm", "summit_cm", "new_cm", "runs_open", "runs_total",
                    "runs_pct", "lifts_open", "lifts_total", "weather", "forecast", "error")}} for r, rep in ents]}
