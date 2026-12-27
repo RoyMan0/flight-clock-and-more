@@ -30,6 +30,7 @@ from utilities.overhead import (
 log = logging.getLogger(__name__)
 
 DAYS_AHEAD = 2
+TAXI_SECS = 45 * 60
 STILL_WAITING_SECS = 3 * 3600        # a departure this late may still be at the gate
 ADSBDB_AIRLINE_URL = "https://api.adsbdb.com/v0/airline/{code}"
 _HEADERS = {"User-Agent": "LEDMatrix/1.0"}
@@ -158,12 +159,17 @@ def _parse_flightstats(data: dict, ident: str, icao: str, number: str):
     if not dep_ts or not dep.get("iata") or not arr.get("iata") or note.get("canceled") or note.get("landed") \
             or data.get("isLanded"):
         return None
+    # "Departed" is from the gate, and hasDepartedRunway is already true while taxiing;
+    # without a runway time, assume it took off TAXI_SECS later
+    left_gate = ts(sched.get("estimatedActualDepartureUTC")) or dep_ts
+    airborne = note.get("hasActualRunwayDepartureTime") or (
+        (data.get("status") or {}).get("status") == "Departed" and time.time() - left_gate > TAXI_SECS)
     operator = str(data.get("operatedBy") or "").upper().split(" ON BEHALF ")[0]
     by = next((code for name, code in _OPERATORS.items() if name in operator), icao)
     return _flight(ident, f"{by}{number}", dep["iata"], arr["iata"],
                    dep_ts, ts(sched.get("estimatedActualDepartureUTC")),
                    ts(sched.get("scheduledArrivalUTC")), ts(sched.get("estimatedActualArrivalUTC")),
-                   note.get("hasDepartedRunway") or (data.get("status") or {}).get("status") == "Departed",
+                   airborne,
                    dep.get("timeZoneRegionName"))
 
 
