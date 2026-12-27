@@ -224,7 +224,7 @@ def sample_frame(pm, pid: str, secrets: dict):
                 display = _fake_display()
                 tmp = _copy_state(live, display)
                 try:
-                    tmp.reset()
+                    (getattr(tmp, "prepare_sample", None) or tmp.reset)()
                 except Exception:
                     pass
                 drew = False

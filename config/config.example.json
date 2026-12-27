@@ -31,7 +31,7 @@
       "br_y": 0.0
     }
   },
-  "plugin_order": ["clock_weather", "flight_tracker", "specific_flight_tracker", "stock_ticker", "snow_report", "sports", "world_daylight", "ap_news", "event_countdown", "transit", "world_clock", "now_playing", "system_stats", "ai_usage", "calendar", "maze"],
+  "plugin_order": ["clock_weather", "flight_tracker", "specific_flight_tracker", "stock_ticker", "snow_report", "sports", "world_daylight", "ap_news", "event_countdown", "transit", "world_clock", "now_playing", "system_stats", "ai_usage", "calendar", "airport_heatmap", "maze"],
   "plugins": {
     "clock_weather": {
       "enabled": false,
@@ -238,6 +238,16 @@
       "reminders": false,
       "reminder_minutes": 10,
       "sources": []
+    },
+    "airport_heatmap": {
+      "enabled": false,
+      "display_duration": 60,
+      "airport": "",
+      "name": "",
+      "range_mi": 60,
+      "keep_days": 7,
+      "replay": true,
+      "show_labels": true
     },
     "maze": {
       "enabled": false,

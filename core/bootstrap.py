@@ -27,6 +27,7 @@ OPTIONAL_PLUGINS = [
     ("system_stats",            "plugins.system_stats.manager",            "SystemStatsPlugin",           "System stats"),
     ("ai_usage",                "plugins.ai_usage.manager",                "AiUsagePlugin",               "AI usage"),
     ("calendar",                "plugins.calendar.manager",                "CalendarPlugin",              "Calendar"),
+    ("airport_heatmap",         "plugins.airport_heatmap.manager",         "AirportHeatmapPlugin",        "Airport heatmap"),
     ("maze",                    "plugins.maze.manager",                    "MazePlugin",                  "Maze"),
 ]
 

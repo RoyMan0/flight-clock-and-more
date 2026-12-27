@@ -39,6 +39,7 @@ KNOWN_PLUGINS = [
     ("system_stats",            "System Stats",            "Shows this Pi right away; add more machines later"),
     ("ai_usage",                "AI Usage",                "Sign in on the Config page"),
     ("calendar",                "Calendar",                "Add a calendar link on the Config page"),
+    ("airport_heatmap",         "Airport Heatmap",         "Pick an airport on the Config page"),
     ("maze",                    "Maze",                    "Ready to go — also playable from the Display tab"),
 ]
 

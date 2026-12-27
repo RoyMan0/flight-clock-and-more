@@ -290,6 +290,16 @@ Resort-reported conditions for any number of resorts worldwide, read from **OnTh
 - **Rows**: `row_columns` (up to 3 of new/base/runs/lifts), with column widths sized to the widest header/value and no unit marks. Closed rows show `OPENS m/d`, dropping "OPENS" if it would squeeze the name. More than 3 resorts scroll like transit.
 - `POST /api/snow_report/test` fetches the unsaved list in parallel and returns statuses plus LED frames; `GET /api/snow_report/resorts?q=` searches `resorts.json`. The config page drops old numeric-id entries on load.
 
+### Airport Heatmap Plugin (`plugins/airport_heatmap/`)
+
+Arrivals and departures of one airport, accumulated into a density map (colour = altitude above the field, brightness = number of flights).
+- `recorder.py` polls **adsb.fi** every 10 s (`/api/v3/lat/../lon/../dist/..`; 1 request/s allowed, personal non-commercial use, must be credited). Don't switch it to adsb.lol: that allows 500 requests a day. Failures back off up to 5 min.
+  - Classification is geometry only (no route lookups): an arrival ended low over the field (`LOW_NM`/`LOW_FT`) after being ≥ `MIN_OUT_NM` out; a departure started low there and got that far away. `live()` includes a guess (`_inbound`) for planes still on their way; only finished ones are saved.
+  - Heights are above the field elevation, which comes once from Open-Meteo's elevation API. Nothing is recorded until that is known.
+  - Tracks are thinned (RDP) and appended to `DATA_ROOT/data/airport_heatmap/<CODE>.jsonl`: `[start, end, "a"|"d", [lat·1e4, lon·1e4, ft/100, …]]`. No callsigns. Switching airports keeps each one's file. In memory each flight gets an id; `epoch` changes when ids start over.
+- `render.py` is the 64×32 picture (float grid + log tone-mapping, plain Python). `manager._update_picture` builds it in the update thread, with `STAGES` snapshots for the build-up replay; `draw()` only pushes finished images. Its colour stops are duplicated in the app's `heatmap.js`.
+- The app's high-res map uses `describe()` (airport, settings, `tick`) plus `GET /api/airport_heatmap/tracks?epoch=&since=`. The config stores `lat`/`lon`/`name` with the code, so the big `airports.json` is only loaded for a search (`GET /api/airports/search`).
+
 ### Maze Plugin (`plugins/maze/`)
 
 Display mode: the Pi generates and solves a maze in its rotation slot; play mode: the user plays it from the Display tab.

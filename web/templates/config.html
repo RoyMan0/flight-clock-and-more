@@ -2394,6 +2394,78 @@
         </div>
       </div>
 
+      <!-- Airport Heatmap Config -->
+      <div class="card mb-4" x-show="'airport_heatmap' in pluginConfigs">
+        <div class="card-header"><i class="bi bi-fire me-2"></i>Airport Heatmap</div>
+        <div class="card-body">
+          <div class="row g-3">
+            <div class="col-12">
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" x-model="pluginConfigs.airport_heatmap.enabled">
+                <label class="form-check-label fw-semibold">Enabled</label>
+              </div>
+              <div class="form-text text-muted">A glowing map of every arrival and departure at one airport, coloured by altitude. It starts empty and fills in as planes
+                come and go{% if desktop %}, while this app is running{% endif %}: the first flights take 10 to 15 minutes, and a busy airport looks good within an hour or two. No key needed.</div>
+            </div>
+            <div class="col-12 col-md-7">
+              <label class="form-label">Airport</label>
+              <div class="input-group">
+                <input type="text" class="form-control bg-dark text-light border-secondary" x-model="heat.q"
+                       placeholder="Code, name or city (e.g. IAH, Heathrow, Chicago)" @keydown.enter.prevent="findAirport()">
+                <button class="btn btn-outline-info" type="button" @click="findAirport()" :disabled="heat.busy || !heat.q.trim()">
+                  <span class="spinner-border spinner-border-sm me-1" x-show="heat.busy"></span>Find</button>
+              </div>
+              <div class="list-group mt-2" x-show="heat.results.length">
+                <template x-for="a in heat.results" :key="a.code">
+                  <button type="button" class="list-group-item list-group-item-action bg-dark text-light border-secondary py-1" @click="pickAirport(a)">
+                    <strong x-text="a.code"></strong> <span class="text-muted small" x-text="a.name"></span>
+                  </button>
+                </template>
+              </div>
+              <div class="form-text text-warning" x-show="heat.msg" x-text="heat.msg"></div>
+              <div class="mt-2" x-show="pluginConfigs.airport_heatmap.airport">
+                <span class="badge bg-info text-dark" x-text="pluginConfigs.airport_heatmap.airport"></span>
+                <span class="small" x-text="pluginConfigs.airport_heatmap.name"></span>
+              </div>
+            </div>
+            <div class="col-6 col-md-5">
+              <label class="form-label">Zoom</label>
+              <select class="form-select bg-dark text-light border-secondary" x-model.number="pluginConfigs.airport_heatmap.range_mi">
+                <template x-for="r in [30, 40, 60, 80, 100]" :key="r">
+                  <option :value="r" :selected="pluginConfigs.airport_heatmap.range_mi == r" x-text="`${r} miles out to each side`"></option>
+                </template>
+              </select>
+              <div class="form-text text-muted">Flights are recorded out to the edge of the picture, so after zooming out, older flights stop short of the new edge.</div>
+            </div>
+            <div class="col-6 col-md-5">
+              <label class="form-label">Keep flights for</label>
+              <select class="form-select bg-dark text-light border-secondary" x-model.number="pluginConfigs.airport_heatmap.keep_days">
+                <template x-for="d in [1, 3, 7, 14, 30]" :key="d">
+                  <option :value="d" :selected="pluginConfigs.airport_heatmap.keep_days == d" x-text="d === 1 ? '1 day' : `${d} days`"></option>
+                </template>
+              </select>
+              <div class="form-text text-muted">At most the latest 8,000 flights.</div>
+            </div>
+            <div class="col-12">
+              <div class="form-check form-switch mb-1">
+                <input class="form-check-input" type="checkbox" x-model="pluginConfigs.airport_heatmap.replay">
+                <label class="form-check-label">Replay the build-up as a time-lapse each time it comes on</label>
+              </div>
+              <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox" x-model="pluginConfigs.airport_heatmap.show_labels">
+                <label class="form-check-label">{% if desktop %}Show the title, colour scale and grid{% else %}Show the airport code{% endif %}</label>
+              </div>
+            </div>
+          </div>
+          <button class="btn btn-success btn-sm mt-3" @click="saveHeatmap()">
+            <i class="bi bi-save me-1"></i>Save
+          </button>
+          <span class="text-success small ms-2" x-show="heat.saved">Saved.</span>
+          <button class="btn btn-outline-danger btn-sm mt-3 ms-1" @click="clearHeatmap()" x-show="heatTotal() > 0">Start over</button>
+          <div class="small text-muted mt-2" x-show="heat.status?.ok" x-text="heatStatus()"></div>
+        </div>
+      </div>
+
       <!-- Maze Config -->
       <div class="card mb-4" x-show="'maze' in pluginConfigs">
         <div class="card-header"><i class="bi bi-joystick me-2"></i>Maze</div>
@@ -2735,6 +2807,7 @@ function configPage() {
       transit:                 { stops: [], display_mode: 'combined', scroll_speed: 1, update_interval: 30, dest_aliases: {}, time_display: 'minutes', time_alternate_secs: 3 },
       world_clock:             { cities: [], scroll_speed: 1 },
       system_stats:            { connections: [], scroll_speed: 1 },
+      airport_heatmap:         { airport: '', name: '', range_mi: 60, keep_days: 7, replay: true, show_labels: true },
       maze:                    { size: 'M', style: 'random', solver: 'rotate', solve_speed: 2, theme: 'random', celebrate: true, play_idle_minutes: 3 },
       calendar:                { display_mode: 'detailed', days_ahead: 3, events_per_visit: 5, seconds_per_event: 6, scroll_speed: 1, reminders: false, reminder_minutes: 10, sources: [] },
       ai_usage:                { seconds_per_provider: 10, reset_format: 'times', providers: { claude: { enabled: true, credentials_path: '' }, codex: { enabled: false, credentials_path: '' } } },
@@ -2754,6 +2827,7 @@ function configPage() {
     teamTab: '',
     transit: { agencies: [], ui: [], routesCache: {}, status: '', statusError: false, loading: false, preview: null },
     worldClock: { cities: [], filter: '', preview: null, status: '', saved: false },
+    heat: { q: '', results: [], msg: '', busy: false, saved: false, status: null },
     trip: { q: '', date: '', results: null, legs: [], error: '', looking: false, busy: false },
     snow: { q: '', results: [], searching: false, test: null, testing: false, saved: false, _timer: null,
             metricList: [
@@ -2831,6 +2905,8 @@ function configPage() {
         this._tripCall('GET', '/api/trip');
         setInterval(() => { if (!document.hidden) this._tripCall('GET', '/api/trip'); }, 60000);
       }
+      this.loadHeatmap();
+      setInterval(() => { if (!document.hidden) this.loadHeatmap(); }, 15000);
     },
 
     async loadTimezones() {
@@ -2969,6 +3045,54 @@ function configPage() {
     },
 
     // The module's settings card (found by its fields, so every card works without an id)
+    // Airport Heatmap
+    async loadHeatmap() {
+      try { this.heat.status = await fetch('/api/airport_heatmap/status').then(r => r.json()); } catch (e) { /* next time */ }
+    },
+    heatTotal() { const s = this.heat.status; return s && s.ok ? s.arrivals + s.departures : 0; },
+    heatStatus() {
+      const s = this.heat.status;
+      if (!s || !s.ok) return '';
+      if (s.error) return "Can't get plane positions right now; trying again by itself.";
+      if (s.age == null) return 'Starting…';
+      const live = `${s.live} plane${s.live === 1 ? '' : 's'} on the way in or out now`;
+      if (!this.heatTotal()) return `${s.airport}: recording. No finished flights yet; ${live}.`;
+      const since = new Date(s.since * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+      return `${s.airport}: ${s.arrivals.toLocaleString()} arrivals and ${s.departures.toLocaleString()} departures since ${since}; ${live}.`;
+    },
+    async findAirport() {
+      const q = this.heat.q.trim();
+      if (!q || this.heat.busy) return;
+      this.heat.busy = true; this.heat.msg = '';
+      try {
+        this.heat.results = await fetch('/api/airports/search?q=' + encodeURIComponent(q)).then(r => r.json());
+        if (this.heat.results.length === 1) this.pickAirport(this.heat.results[0]);
+        else if (!this.heat.results.length) this.heat.msg = 'No airport found. Try its 3-letter code.';
+      } catch (e) { this.heat.msg = "Couldn't search. Try again."; }
+      this.heat.busy = false;
+    },
+    pickAirport(a) {
+      Object.assign(this.pluginConfigs.airport_heatmap, { airport: a.code, name: a.name, lat: a.lat, lon: a.lon, enabled: true });
+      this.heat.results = []; this.heat.q = '';
+      this.heat.msg = 'Press Save to start recording.';
+    },
+    async saveHeatmap() {
+      const c = this.pluginConfigs.airport_heatmap;
+      if (c.enabled && !c.airport) { this.heat.msg = 'Pick an airport first.'; return; }
+      await this.savePluginConfig('airport_heatmap');
+      // New plugins aren't in an existing install's plugin_order yet — add it so it rotates
+      if (c.enabled) {
+        await fetch('/api/plugins/order', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(this.pluginOrder) });
+      }
+      this.heat.msg = ''; this.heat.saved = true;
+      setTimeout(() => { this.heat.saved = false; this.loadHeatmap(); }, 2500);
+    },
+    async clearHeatmap() {
+      if (!confirm('Delete the recorded flights for this airport and start over?')) return;
+      await fetch('/api/airport_heatmap/clear', { method: 'POST' });
+      this.loadHeatmap();
+    },
+
     goToPlugin(pid) {
       const needle = `pluginConfigs.${pid}.`;
       const el = [...document.querySelectorAll('input, select, textarea')]

@@ -329,6 +329,49 @@ def list_plugins():
     return jsonify(plugins)
 
 
+# ------------------------------------------------------------------
+# Airport Heatmap
+# ------------------------------------------------------------------
+
+def _heatmap():
+    pm = _pm()
+    return pm._plugins.get("airport_heatmap") if pm else None
+
+
+@api_bp.get("/airport_heatmap/tracks")
+def airport_heatmap_tracks():
+    """Recorded flights the panel page doesn't have yet (?epoch=&since=<last id>), and the
+    planes in the air now, for the desktop app's high-resolution map."""
+    p = _heatmap()
+    if p is None:
+        return jsonify({"error": "module not loaded"}), 503
+    out = p.tracks(request.args.get("epoch", ""), request.args.get("since", 0, type=int))
+    resp = Response(json.dumps(out, separators=(",", ":")), mimetype="application/json")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@api_bp.get("/airport_heatmap/status")
+def airport_heatmap_status():
+    p = _heatmap()
+    return jsonify(p.status() if p else {"ok": False})
+
+
+@api_bp.post("/airport_heatmap/clear")
+def airport_heatmap_clear():
+    p = _heatmap()
+    if p is None:
+        return jsonify({"ok": False}), 503
+    p.clear()
+    return jsonify({"ok": True})
+
+
+@api_bp.get("/airports/search")
+def airports_search():
+    from utilities.airports import search_airports
+    return jsonify(search_airports(request.args.get("q", "")))
+
+
 @api_bp.get("/plugins/<plugin_id>/config")
 def get_plugin_config(plugin_id):
     cfg = _cfg()

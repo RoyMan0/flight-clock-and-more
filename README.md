@@ -40,6 +40,7 @@ Turn on any of these and set their order and time on screen:
 | **Event Countdown** | Days, hours and minutes to your big day. |
 | **System Stats** | CPU, memory, temperature and network for the Pi and your other computers. |
 | **AI Usage** | Your Claude and ChatGPT plan limits. |
+| **Airport Heatmap** | Every arrival and departure at an airport you pick, building up into a glowing map coloured by altitude. |
 | **Maze** | Watch it build and solve mazes, or play one from your phone. |
 
 The web page also has a live mirror of the panel, flight logs and maps (closest and farthest planes you've spotted), and a Display page to show any module on demand.
@@ -212,7 +213,7 @@ Flight Clock grew out of **[plane-tracker-rgb-pi](https://github.com/c0wsaysmoo/
 
 Since then I've rebuilt a lot of it and added a lot on top: the module system and all the modules beyond the clock and flights, the web setup wizard and config pages, the one-command installer, the flight lookup chain, logs and maps, and the Mac and Windows app.
 
-The LED panel runs on Henner Zeller's [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix). Weather from [Tomorrow.io](https://www.tomorrow.io), air quality from [AirNow](https://www.airnow.gov) and [Open-Meteo](https://open-meteo.com), aircraft positions from [adsb.lol](https://adsb.lol), [OpenSky](https://opensky-network.org) and [Flightradar24](https://www.flightradar24.com), place names from [GeoNames](https://www.geonames.org) and [OpenStreetMap](https://www.openstreetmap.org).
+The LED panel runs on Henner Zeller's [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix). Weather from [Tomorrow.io](https://www.tomorrow.io), air quality from [AirNow](https://www.airnow.gov) and [Open-Meteo](https://open-meteo.com), aircraft positions from [adsb.lol](https://adsb.lol), [adsb.fi](https://adsb.fi) (Airport Heatmap), [OpenSky](https://opensky-network.org) and [Flightradar24](https://www.flightradar24.com), place names from [GeoNames](https://www.geonames.org) and [OpenStreetMap](https://www.openstreetmap.org).
 
 ---
 

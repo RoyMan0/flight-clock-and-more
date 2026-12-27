@@ -1141,6 +1141,57 @@
     </div>
   </div>
 
+  <!-- ── Airport Heatmap ── -->
+  <div class="card mb-3">
+    <div class="card-header d-flex align-items-center gap-3" data-bs-toggle="collapse" data-bs-target="#secHeatmap">
+      <i class="bi bi-fire section-icon"></i>
+      <span class="fw-bold fs-5">Airport Heatmap</span>
+      <i class="bi bi-chevron-down ms-auto"></i>
+    </div>
+    <div id="secHeatmap" class="collapse" data-bs-parent="#aboutAccordion">
+      <div class="card-body">
+        <p class="text-muted small mb-3">
+          Every arrival and departure at one airport, drawn on top of each other. The airport is in the middle and north is up.
+          The more flights use a path, the brighter it glows, so the routes air traffic control uses appear by themselves.
+          Pick the airport on the <a href="/config">Config</a> page.
+        </p>
+
+        <div class="subsection-title"><i class="bi bi-palette me-2"></i>Colours: How High the Planes Are</div>
+        <div class="small text-muted mb-1" style="max-width:520px">
+          <div class="d-flex justify-content-between"><span>On the runway</span><span>15,000 ft</span><span>30,000 ft and up</span></div>
+          <div class="d-flex align-items-center gap-2 my-1"><span style="width:84px">Arrivals</span><span class="flex-grow-1" style="height:12px;border-radius:3px;background:linear-gradient(90deg, rgb(255,120,40) 0%, rgb(255,50,40) 8%, rgb(255,30,90) 20%, rgb(225,40,200) 33%, rgb(140,50,255) 50%, rgb(60,80,255) 70%, rgb(40,200,255) 100%)"></span></div>
+          <div class="d-flex align-items-center gap-2 mb-2"><span style="width:84px">Departures</span><span class="flex-grow-1" style="height:12px;border-radius:3px;background:linear-gradient(90deg, rgb(255,70,40) 0%, rgb(255,140,30) 7%, rgb(255,225,50) 17%, rgb(120,255,50) 30%, rgb(30,230,90) 50%, rgb(20,220,200) 73%, rgb(40,170,255) 100%)"></span></div>
+        </div>
+        <p class="text-muted small mb-3">
+          <strong>Arrivals</strong> come in blue and purple and turn pink, then red, as they descend.
+          <strong>Departures</strong> leave red and orange and turn yellow, green, then blue as they climb.
+          Heights are above the airport, so Denver and Miami use the same scale. White dots are planes in the air right now.
+        </p>
+
+        <div class="subsection-title"><i class="bi bi-rulers me-2"></i>Scale</div>
+        <p class="text-muted small mb-3">
+          The normal zoom shows 60 miles (97 km) to the left and right of the airport, and 30 miles above and below. You can choose from 30 to 100 miles to each side.
+          {% if desktop %}The title, colour scale, distance scale and the latitude/longitude grid can be switched off for a clean picture.
+          {% else %}On the panel each LED is about 2 miles wide at the normal zoom.{% endif %}
+        </p>
+
+        <div class="subsection-title"><i class="bi bi-cpu me-2"></i>How It Works</div>
+        <ul class="text-muted small mb-2 ps-3">
+          <li>Every 10 seconds it reads where all the planes around the airport are and joins the dots.</li>
+          <li>A plane counts as an <strong>arrival</strong> when it came in from at least 9 miles out and ended low over the airport, and as a <strong>departure</strong> when it started there and flew at least 9 miles away.
+            Planes passing over, and traffic for other airports nearby, are left out. An arrival is added once it has landed, and a departure once it has flown off the map, so the first ones take 10 to 15 minutes.</li>
+          <li><strong>It starts empty</strong> and fills in over time, but only while the module is switched on{% if desktop %} and this {{ pc }} is awake with the app open{% endif %}. It keeps recording while other modules are on screen.
+            A busy airport takes shape in an hour or two; a few days shows how the pattern changes with the wind.</li>
+          <li>Each time it comes on, a time-lapse replays the build-up. You can switch that off.</li>
+          <li>Flights are kept for 7 days unless you change it (at most the latest 8,000). Only the path, height and time are saved, not which plane it was.</li>
+          <li>Where few people run ADS-B receivers, low planes can be missing.</li>
+        </ul>
+        <p class="text-muted small mb-0"><strong>Data:</strong> live positions from <a href="https://adsb.fi/" target="_blank" rel="noopener">adsb.fi</a> (free, no key, for personal use); the airport's elevation from
+          <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. It downloads roughly 100–200 MB a day while switched on.</p>
+      </div>
+    </div>
+  </div>
+
   <!-- ── Maze ── -->
   <div class="card mb-3">
     <div class="card-header d-flex align-items-center gap-3" data-bs-toggle="collapse" data-bs-target="#secMaze">
