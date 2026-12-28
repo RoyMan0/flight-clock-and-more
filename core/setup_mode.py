@@ -114,30 +114,69 @@ def scan_networks() -> list[dict]:
     return sorted(found.values(), key=lambda n: n["signal"], reverse=True)
 
 
-def join_wifi(ssid: str, password: str) -> bool:
-    """Join a network. A profile left by a failed try is removed, or it would keep being tried."""
+def _profile_ssid(uuid: str) -> str:
+    out = _nmcli("-g", "802-11-wireless.ssid", "connection", "show", uuid).stdout.rstrip("\n")
+    return out.replace("\\:", ":").replace("\\\\", "\\")
+
+
+def _activate(uuid: str) -> str:
+    """Bring a saved Wi-Fi up. "" once it's the active one, otherwise nmcli's error."""
+    try:
+        r = _nmcli("--wait", "40", "connection", "up", uuid, sudo=True, timeout=50)
+    except subprocess.TimeoutExpired:
+        return "timed out"
+    if r.returncode != 0:
+        return r.stderr.strip() or "failed"
+    return "" if _active_wifi()[0] == uuid else "not active afterwards"
+
+
+def join_wifi(ssid: str, password: str, security: str | None = None) -> str:
+    """Join a network: "" when joined, "password" if it was refused, else "failed".
+
+    Writes the whole profile itself. `nmcli dev wifi connect` reuses a saved profile for the
+    same network and then fails with "key-mgmt: property is missing", so a network the clock
+    already knew couldn't be joined again. The old profile is only removed once the new one
+    works; a new one that fails is removed, or it would keep being tried."""
     before = _saved_wifi()
-    for attempt in range(3):
-        scan_networks()                 # nmcli can only join a network it has just seen
-        cmd = ["--wait", "40", "dev", "wifi", "connect", ssid]
+    same = [u for u in before if _profile_ssid(u) == ssid]
+    if not password and same:                       # known network, nothing new typed
+        error = _activate(same[0])
+        if error:
+            log.warning(f"[setup] Joining the saved Wi-Fi failed: {error}")
+        return "failed" if error else ""
+
+    result = "failed"
+    for attempt in range(1, 4):
+        nets = scan_networks()                      # it has to be seen again after the hotspot
+        kind = security or next((n["security"] for n in nets if n["ssid"] == ssid), "")
+        cmd = ["connection", "add", "type", "wifi", "ifname", HOTSPOT_IFACE, "con-name", ssid,
+               "ssid", ssid, "connection.autoconnect", "yes"]
         if password:
-            cmd += ["password", password]
-        try:
-            r = _nmcli(*cmd, "ifname", HOTSPOT_IFACE, sudo=True, timeout=50)
-            if r.returncode == 0 and _wait_online(10):
-                log.info("[setup] Joined the chosen Wi-Fi")
-                return True
-            log.warning(f"[setup] Joining Wi-Fi failed (try {attempt + 1}): {r.stderr.strip()}")
-            wrong_password = "secrets were required" in r.stderr.lower()
-        except subprocess.TimeoutExpired:
-            log.warning(f"[setup] Joining Wi-Fi timed out (try {attempt + 1})")
-            wrong_password = False
-        for uuid in _saved_wifi() - before:
+            wpa3_only = "WPA3" in kind and "WPA2" not in kind
+            cmd += ["wifi-sec.key-mgmt", "sae" if wpa3_only else "wpa-psk", "wifi-sec.psk", password]
+        r = _nmcli(*cmd, sudo=True, timeout=20)
+        new = _saved_wifi() - before
+        error = (r.stderr.strip() or "no profile") if r.returncode != 0 or not new else _activate(next(iter(new)))
+        if not error:
+            for uuid in same:
+                _nmcli("connection", "delete", uuid, sudo=True)
+            log.info(f"[setup] Joined the chosen Wi-Fi (try {attempt})")
+            return ""
+        log.warning(f"[setup] Joining Wi-Fi failed (try {attempt}): {error}")
+        for uuid in new:
             _nmcli("connection", "delete", uuid, sudo=True)
-        if wrong_password:
-            break                       # trying it again only keeps the person waiting
+        if "secrets were required" in error.lower():
+            result = "password"
+            break                                   # trying again only keeps the person waiting
         time.sleep(3)
-    return False
+    return result
+
+
+def switch_wifi(ssid: str, password: str):
+    """The config page's Connect: back to the old network if the new one doesn't work."""
+    original = _active_wifi()[0]
+    if join_wifi(ssid, password) and original:
+        _activate(original)
 
 
 def _wait_online(seconds: float) -> bool:
@@ -477,12 +516,18 @@ def _setup_loop(cfg, session: SetupSession, screen, forced: bool):
             if session.pending:
                 ssid, password = session.pending
                 session.pending = None
-                if join_wifi(ssid, password):
+                kind = next((n["security"] for n in session.networks if n["ssid"] == ssid), None)
+                problem = join_wifi(ssid, password, kind)
+                if not problem:
                     from core.address_card import mark_just_set_up
                     mark_just_set_up()      # the clock shows its address for a minute
                     return
-                session.error = f"Couldn't join {ssid}. Check the password and try again."
-                screen.show_message("Can't join", "Check the", "password")
+                if problem == "password":
+                    session.error = f"{ssid} didn't accept the password. Check it and try again."
+                    screen.show_message("Can't join", "Check the", "password")
+                else:
+                    session.error = f"Couldn't join {ssid}. Check the password, or move the clock closer to the router, and try again."
+                    screen.show_message("Can't join", "Try again")
                 time.sleep(8)
                 session.networks = scan_networks() or session.networks
                 continue

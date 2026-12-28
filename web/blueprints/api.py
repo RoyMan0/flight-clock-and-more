@@ -1873,17 +1873,12 @@ def wifi_networks():
 def wifi_connect():
     data = request.get_json(force=True)
     ssid = data.get("ssid", "").strip()
-    password = data.get("password", "").strip()
+    password = data.get("password", "")
     if not ssid:
         return jsonify({"ok": False, "error": "SSID required"}), 400
 
-    def _connect():
-        cmd = ["sudo", "nmcli", "dev", "wifi", "connect", ssid]
-        if password:
-            cmd += ["password", password]
-        subprocess.run(cmd, capture_output=True, timeout=30)
-
-    threading.Thread(target=_connect, daemon=True).start()
+    from core.setup_mode import switch_wifi
+    threading.Thread(target=switch_wifi, args=(ssid, password), daemon=True).start()
     return jsonify({"ok": True})
 
 

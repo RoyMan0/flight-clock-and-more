@@ -78,6 +78,7 @@ apt-get install -y -q \
     dnsmasq \
     iptables \
     fonts-liberation \
+    mpg123 \
     curl
 
 # NetworkManager must be running; dnsmasq should NOT run at system level

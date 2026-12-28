@@ -265,6 +265,9 @@ def setup_connect():
 
 @setup_bp.post("/setup/save")
 def setup_save():
+    if not DESKTOP:                     # the panel says "All set!" from here until the restart
+        from core.address_card import restarting
+        restarting.set()
     data = request.get_json(force=True)
     cfg = _cfg()
 
@@ -414,9 +417,8 @@ def setup_finish():
     # Restart the app via systemd with the new settings
     from core.setup_mode import mark_setup_done
     mark_setup_done()
-    from core.address_card import mark_just_set_up, restarting
+    from core.address_card import mark_just_set_up
     mark_just_set_up(0)                 # they have the page open: go straight to the clock
-    restarting.set()                    # the panel says "All set! Starting..."
 
     def _restart():
         time.sleep(0.8)

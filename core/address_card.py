@@ -163,6 +163,7 @@ def show(display, seconds: float, port: int = 8080, wait_for_network: float = 30
                 push_pil_to_canvas(render_lines("All set!", "Starting..."), display)
                 display.swap()
                 time.sleep(30)              # the restart ends this
+                break
         display.clear()
         display.swap()                      # or the card stays up until a module draws
     except Exception as e:
