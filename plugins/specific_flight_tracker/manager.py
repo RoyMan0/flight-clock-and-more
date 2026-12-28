@@ -8,6 +8,7 @@ import requests
 
 from plugins.base_plugin import BasePlugin
 from utilities import overhead, unknowns
+from utilities.adsb import aircraft_by_callsign
 from utilities.animator import Animator
 from utilities.flightstats import get_flight_info
 from utilities.opensky import get_flight_position
@@ -43,7 +44,6 @@ REARM_SECS           =  6 * 3600  # after landing, look for the next flight with
 
 AIRLABS_URL          = "https://airlabs.co/api/v9/flight?flight_icao={callsign}&api_key={key}"
 ADSBDB_URL           = "https://api.adsbdb.com/v0/callsign/{callsign}"
-ADSB_LOL_CALLSIGN_URL = "https://api.adsb.lol/v2/callsign/{callsign}"
 
 _HEADERS = {"User-Agent": "LEDMatrix/1.0"}
 _NUM_RE  = re.compile(r"\d+")
@@ -257,16 +257,16 @@ class SpecificFlightTrackerPlugin(BasePlugin):
             log.debug(f"[specific_flight_tracker] live times for {leg['ident']}: {e}")
         return route
 
-    # ── Position: adsb.lol callsign → adsb.lol area → OpenSky ───────────────
+    # ── Position: FR24 → adsb.fi / adsb.lol → OpenSky ───────────────
 
     @staticmethod
-    def _parse_adsb_lol_ac(callsign: str, ac: dict) -> dict:
+    def _parse_adsb_ac(callsign: str, ac: dict) -> dict:
         baro_rate    = int(ac.get("baro_rate", 0) or 0)
-        on_ground    = ac.get("alt_baro") == "ground"            # adsb.lol's altitude for a parked plane
+        on_ground    = ac.get("alt_baro") == "ground"            # ADS-B's altitude for a parked plane
         alt_baro     = 0 if on_ground else int(ac.get("alt_baro", 0) or 0)
         plane_type   = (ac.get("t") or "").strip().upper()
         registration = (ac.get("r") or "").strip().upper()
-        log.info(f"[specific_flight_tracker] adsb.lol {callsign}: alt={alt_baro} baro_rate={baro_rate} type={plane_type} reg={registration}")
+        log.info(f"[specific_flight_tracker] {callsign}: alt={alt_baro} baro_rate={baro_rate} type={plane_type} reg={registration}")
         return {
             "lat":            ac["lat"],
             "lng":            ac.get("lon", ac.get("lng", 0)),
@@ -282,7 +282,7 @@ class SpecificFlightTrackerPlugin(BasePlugin):
         }
 
     def _get_position(self, callsign: str) -> dict | None:
-        """Fetch real-time position: FR24 → adsb.lol callsign → OpenSky."""
+        """Fetch real-time position: FR24 → adsb.fi / adsb.lol → OpenSky."""
         cs_upper = callsign.upper()
 
         # 1. FR24 — worldwide coverage including satellite/oceanic
@@ -291,20 +291,12 @@ class SpecificFlightTrackerPlugin(BasePlugin):
             ac = _fr24_pos(callsign)
             if ac:
                 log.info(f"[specific_flight_tracker] FR24 hit for {callsign}")
-                return self._parse_adsb_lol_ac(callsign, ac)
+                return self._parse_adsb_ac(callsign, ac)
 
-        # 2. adsb.lol callsign endpoint
-        try:
-            resp = requests.get(
-                ADSB_LOL_CALLSIGN_URL.format(callsign=callsign),
-                timeout=8, headers=_HEADERS,
-            )
-            if resp.status_code == 200:
-                for ac in resp.json().get("ac", []):
-                    if (ac.get("flight") or "").strip().upper() == cs_upper:
-                        return self._parse_adsb_lol_ac(callsign, ac)
-        except Exception as e:
-            log.debug(f"[specific_flight_tracker] adsb.lol failed for {callsign}: {e}")
+        # 2. adsb.fi, or adsb.lol when that doesn't answer
+        for ac in aircraft_by_callsign(callsign) or []:
+            if (ac.get("flight") or "").strip().upper() == cs_upper and ac.get("lat") is not None:
+                return self._parse_adsb_ac(callsign, ac)
 
         # 3. OpenSky fallback (returns vertical_speed in m/s → convert to ft/min)
         pos = get_flight_position(callsign)

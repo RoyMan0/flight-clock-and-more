@@ -2,7 +2,7 @@
 Overhead — detects aircraft overhead using free public APIs.
 
 Data sources (in order of fetch):
-  Positions:    adsb.lol      free, no key required
+  Positions:    adsb.fi, then adsb.lol (utilities/adsb.py)   free, no key required
   Route data:   adsbdb.com    free, no key required
   Schedule:     AirLabs       1,000 calls/month free (key in secrets.json)
   Schedule FB:  FlightAware   ~$5/month free credit  (key in secrets.json)
@@ -39,7 +39,6 @@ log = logging.getLogger(__name__)
 # API endpoints
 # ------------------------------------------------------------------
 
-ADSB_LOL_URL    = "https://api.adsb.lol/v2/lat/{lat}/lon/{lon}/dist/{dist}"
 ADSBDB_URL      = "https://api.adsbdb.com/v0/callsign/{callsign}"
 AIRLABS_URL     = "https://airlabs.co/api/v9/flight"
 FLIGHTAWARE_URL = "https://aeroapi.flightaware.com/aeroapi/flights/{ident}"
@@ -901,25 +900,17 @@ class Overhead:
         data = []
         try:
             # ── Step 1: Positions ─────────────────────────────────────────────
-            # adsb.lol is primary (accurate full callsigns + ICAO24 hex).
-            # FR24 supplements with aircraft adsb.lol missed (satellite coverage).
-            # FR24 truncates some callsigns so we never let it override adsb.lol.
+            # adsb.fi/adsb.lol are primary (accurate full callsigns + ICAO24 hex).
+            # FR24 supplements with aircraft they missed (satellite coverage).
+            # FR24 truncates some callsigns so we never let it override them.
+            from utilities.adsb import aircraft_in_area as _adsb_area
             from utilities.fr24_lookup import get_flights_in_area as _fr24_area, is_available as _fr24_avail
             from utilities.opensky import get_aircraft_in_area as _opensky_area
-            aircraft_list = None
+            aircraft_list = _adsb_area(home_lat, home_lon, radius_nm)
+            if aircraft_list is not None:
+                log.debug(f"[overhead] ADS-B: {len(aircraft_list)} aircraft in radius")
 
-            try:
-                url  = ADSB_LOL_URL.format(lat=home_lat, lon=home_lon, dist=int(radius_nm))
-                resp = requests.get(url, timeout=10, headers={"User-Agent": "LEDMatrix/1.0"})
-                if resp.status_code == 200:
-                    aircraft_list = resp.json().get("ac", [])
-                    log.debug(f"[overhead] adsb.lol: {len(aircraft_list)} aircraft in radius")
-                else:
-                    log.warning(f"[overhead] adsb.lol {resp.status_code} — trying OpenSky")
-            except Exception as e:
-                log.warning(f"[overhead] adsb.lol error ({e}) — trying OpenSky")
-
-            # FR24 supplement: add aircraft adsb.lol doesn't see (dedup by proximity)
+            # FR24 supplement: add aircraft the ADS-B services don't see (dedup by proximity)
             if _fr24_avail():
                 import math
                 lat_delta = radius_nm / 60.0
@@ -931,7 +922,7 @@ class Overhead:
                 fr24_list = _fr24_area(zone)
                 if fr24_list:
                     if aircraft_list is not None:
-                        # Only add FR24 aircraft not already covered by adsb.lol.
+                        # Only add FR24 aircraft not already covered by ADS-B.
                         # Check callsign first — FR24 cache is 90s old so position-only
                         # dedup fails for fast-moving aircraft (11+ nm at 450 kts).
                         existing_cs = {
@@ -957,7 +948,7 @@ class Overhead:
                                 existing_cs.add(cs)
                                 log.debug(f"[overhead] FR24 supplement: {fr_ac.get('flight','?')}")
                     else:
-                        # adsb.lol failed — use FR24 as fallback
+                        # adsb.fi and adsb.lol failed — use FR24 as fallback
                         aircraft_list = fr24_list
                         log.info(f"[overhead] FR24 fallback: {len(fr24_list)} aircraft")
 
@@ -1000,7 +991,7 @@ class Overhead:
                 vert_speed = ac.get("baro_rate") or 0
                 plane_type = ac.get("t", "") or ""
 
-                # adsbdb aircraft lookup by hex (adsb.lol) or registration (FR24)
+                # adsbdb aircraft lookup by hex (ADS-B) or registration (FR24)
                 _icao24 = (ac.get("hex") or "").strip().lower()
                 _reg    = (ac.get("r")   or "").strip()
                 from utilities.adsbdb_aircraft import get_aircraft_info as _get_aircraft_info
@@ -1021,7 +1012,7 @@ class Overhead:
                 # Schedule / delay (FlightStats → AirLabs → FlightAware)
                 # AirLabs and FlightAware are skipped when FR24 already provided
                 # origin/destination — they are only fallbacks for unknown routes.
-                plane_vs = ac.get("baro_rate")  # ft/min from adsb.lol; 0 for FR24 anon
+                plane_vs = ac.get("baro_rate")  # ft/min from ADS-B; 0 for FR24 anon
                 sched = self._get_schedule(callsign, owner_iata, plane_lat, plane_lon,
                                            fr24_has_route=bool(_fr24_origin and _fr24_dest),
                                            plane_vs=plane_vs,

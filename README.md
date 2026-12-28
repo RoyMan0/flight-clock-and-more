@@ -163,7 +163,7 @@ All free. Only the weather key is needed to start; add others when you turn on t
 | **FlightAware AeroAPI** | More flight lookups (about $5 free a month) | [flightaware.com/aeroapi](https://www.flightaware.com/aeroapi/signup/personal) |
 | **AirNow** | Official US air quality readings (optional: it works without a key too) | [docs.airnowapi.org](https://docs.airnowapi.org/account/request/) |
 
-Planes overhead are found free (adsb.lol, with OpenSky and Flightradar24 as backups). Routes come from free sources first, and AirLabs and FlightAware fill in the rest, so most planes cost nothing. You can add several keys of each, and the config page shows how many lookups you've used.
+Planes overhead are found free (adsb.fi, with adsb.lol, Flightradar24 and OpenSky as backups). Routes come from free sources first, and AirLabs and FlightAware fill in the rest, so most planes cost nothing. You can add several keys of each, and the config page shows how many lookups you've used.
 
 > **Running more than one clock?** If your Pi and the Mac/PC app (or two Pis) use the **same API keys**, they share those keys' allowances, but each clock only tracks its own usage. Neither sees the total, so together they can use up a monthly limit early. Either use **different keys on each clock**, or **turn off modules you don't need** on one of them (for example, Overhead Flights on the computer if the Pi already shows them).
 
@@ -213,7 +213,7 @@ Flight Clock grew out of **[plane-tracker-rgb-pi](https://github.com/c0wsaysmoo/
 
 Since then I've rebuilt a lot of it and added a lot on top: the module system and all the modules beyond the clock and flights, the web setup wizard and config pages, the one-command installer, the flight lookup chain, logs and maps, and the Mac and Windows app.
 
-The LED panel runs on Henner Zeller's [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix). Weather from [Tomorrow.io](https://www.tomorrow.io), air quality from [AirNow](https://www.airnow.gov) and [Open-Meteo](https://open-meteo.com), aircraft positions from [adsb.lol](https://adsb.lol), [adsb.fi](https://adsb.fi) (Airport Heatmap), [OpenSky](https://opensky-network.org) and [Flightradar24](https://www.flightradar24.com), place names from [GeoNames](https://www.geonames.org) and [OpenStreetMap](https://www.openstreetmap.org).
+The LED panel runs on Henner Zeller's [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix). Weather from [Tomorrow.io](https://www.tomorrow.io), air quality from [AirNow](https://www.airnow.gov) and [Open-Meteo](https://open-meteo.com), aircraft positions from [adsb.fi](https://adsb.fi), [adsb.lol](https://adsb.lol), [OpenSky](https://opensky-network.org) and [Flightradar24](https://www.flightradar24.com), place names from [GeoNames](https://www.geonames.org) and [OpenStreetMap](https://www.openstreetmap.org).
 
 ---
 

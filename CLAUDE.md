@@ -145,8 +145,12 @@ Two files, both gitignored:
 The `Overhead` class fetches aircraft positions and resolves routes in a background thread:
 
 **Position sources (in order, with fallback):**
-1. `adsb.lol` — primary, free, no key
-2. FR24 anonymous gRPC bounding box — fallback when adsb.lol times out
+1. `adsb.fi` — primary, free, no key (1 request/s per address; personal, non-commercial use, must be credited)
+2. `adsb.lol` — backup; only 500 requests a day per address (starts over at midnight UTC), so never poll it as the primary
+3. FR24 anonymous gRPC bounding box — supplements the above, and the fallback when both fail
+4. OpenSky — last
+
+1 and 2 live in `utilities/adsb.py`, which the Specific Flight Tracker (by callsign) uses too. After a failure it leaves that service alone for a while (until the daily reset when the allowance is gone). Anything that asks adsb.fi goes through its `fi_get()`, which keeps the whole process within 1 request/s.
 
 **Route resolution cascade (per flight, results cached to disk):**
 1. FlightStats — free scrape, no key; tried first
@@ -293,7 +297,7 @@ Resort-reported conditions for any number of resorts worldwide, read from **OnTh
 ### Airport Heatmap Plugin (`plugins/airport_heatmap/`)
 
 Arrivals and departures of one airport, accumulated into a density map (colour = altitude above the field, brightness = number of flights).
-- `recorder.py` polls **adsb.fi** every 10 s (`/api/v3/lat/../lon/../dist/..`; 1 request/s allowed, personal non-commercial use, must be credited). Don't switch it to adsb.lol: that allows 500 requests a day. Failures back off up to 5 min.
+- `recorder.py` polls **adsb.fi** every 10 s through `utilities/adsb.py` (`/api/v3/lat/../lon/../dist/..`; 1 request/s allowed, personal non-commercial use, must be credited). Don't switch it to adsb.lol: that allows 500 requests a day. Failures back off up to 5 min.
   - Classification is geometry only (no route lookups): an arrival ended low over the field (`LOW_NM`/`LOW_FT`) after being ≥ `MIN_OUT_NM` out; a departure started low there and got that far away. `live()` includes a guess (`_inbound`) for planes still on their way; only finished ones are saved.
   - Heights are above the field elevation, which comes once from Open-Meteo's elevation API. Nothing is recorded until that is known.
   - Tracks are thinned (RDP) and appended to `DATA_ROOT/data/airport_heatmap/<CODE>.jsonl`: `[start, end, "a"|"d", [lat·1e4, lon·1e4, ft/100, …]]`. No callsigns. Switching airports keeps each one's file. In memory each flight gets an id; `epoch` changes when ids start over.

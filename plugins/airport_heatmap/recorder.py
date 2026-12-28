@@ -24,15 +24,12 @@ import time
 
 import requests
 
+from utilities.adsb import HEADERS, fi_get     # adsb.fi only: adsb.lol's 500 requests a day are too few here
 from utilities.paths import DATA_ROOT
 
 log = logging.getLogger(__name__)
 
-# adsb.fi open data: no key, 1 request/s, personal use, must be credited (About page).
-# (adsb.lol allows only 500 requests a day, too few for a poll every few seconds.)
-ADSB_FI_URL = "https://opendata.adsb.fi/api/v3/lat/{lat:.4f}/lon/{lon:.4f}/dist/{dist}"
 ELEVATION_URL = "https://api.open-meteo.com/v1/elevation"
-HEADERS = {"User-Agent": "FlightClock/1.0"}
 
 DATA_DIR = os.path.join(DATA_ROOT, "data", "airport_heatmap")
 
@@ -177,16 +174,7 @@ class Recorder:
         try:
             if self.elev is None:
                 self.elev = self._fetch_elevation()
-            url = ADSB_FI_URL.format(lat=self.lat, lon=self.lon, dist=math.ceil(self.range_nm))
-            r = requests.get(url, headers=HEADERS, timeout=8)
-            if r.status_code == 429:
-                # Another clock in the house asked in the same second (the limit is per address):
-                # step out of its rhythm and ask again
-                time.sleep(random.uniform(1.5, 4.5))
-                r = requests.get(url, headers=HEADERS, timeout=8)
-            r.raise_for_status()
-            d = r.json()
-            aircraft = d.get("ac") or d.get("aircraft") or []
+            aircraft = fi_get(f"/v3/lat/{self.lat:.4f}/lon/{self.lon:.4f}/dist/{math.ceil(self.range_nm)}")
         except Exception as e:
             self._fails += 1
             wait = 0 if self._fails == 1 else min(300, 15 * 2 ** min(self._fails - 2, 5))
