@@ -105,7 +105,7 @@ Don't want to solder, print a case or run an installer? I'll build one for you: 
 
 - **What you get:** a finished clock (Raspberry Pi, bonnet, 64×32 LED panel, tinted acrylic front, 3D-printed case and USB-C power adapter) with the software installed and tested.
 - **What changes the price:** the panel size (P4 is about 10 × 5 in; a smaller P3 or P2.5 is also possible), the case colour, and whether you want a USB-C charger included.
-- **Setting it up:** plug it into any USB-C charger (10 W or more) or a computer's USB-C port, and it shows a QR code to join its **FltClk** Wi-Fi from your phone. Pick your home Wi-Fi, then the setup wizard asks for your location and modules. No computer needed. Afterwards, change anything from the clock's web page on your home network (see [Finding your clock's web page](#finding-your-clocks-web-page)).
+- **Setting it up:** plug it into any USB-C charger (10 W or more) or a computer's USB-C port, and it shows a QR code to join its **FltClk** Wi-Fi from your phone. Pick your home Wi-Fi. The clock joins it and shows its web address: open that to finish the setup wizard (location, modules and keys). No computer needed. Afterwards, change anything from the clock's web page on your home network (see [Finding your clock's web page](#finding-your-clocks-web-page)).
 
 Email me at **[rdhobbs@gmail.com](mailto:rdhobbs@gmail.com?subject=Flight%20Clock%20build)** with what you'd like and roughly where you are (for shipping), and I'll get back to you with a price and timing.
 
@@ -164,7 +164,7 @@ The clock's settings live on a web page served by the clock itself, at **`http:/
 - **Bookmark it**, or on a phone use *Add to Home Screen*, so it's one tap away.
 - **Tip:** in your router's settings, reserve the clock's IP address (often called a *DHCP reservation* or *fixed IP*), so the address and your bookmark never change.
 
-If the Pi can't join your Wi-Fi, it makes its own network called **FltClk** and shows a QR code on the panel: scan it with your phone to set up Wi-Fi from there.
+If the Pi can't join your Wi-Fi, it makes its own network called **FltClk** and shows a QR code on the panel: scan it with your phone and pick your Wi-Fi. The clock then joins it and shows the address where you finish setting up.
 
 ### 5. API keys
 

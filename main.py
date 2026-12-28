@@ -162,7 +162,13 @@ def main():
         from core import address_card
         web_port = (cfg.get("web") or {}).get("port", 8080)
         on_boot = (cfg.get("display") or {}).get("show_address_at_startup", True) is not False
-        address_card.show(display, address_card.startup_seconds(on_boot), port=web_port)
+        seconds = address_card.startup_seconds(on_boot)
+        from core.setup_mode import needs_setup
+        if needs_setup(cfg):            # on the Wi-Fi, but the wizard is still to be done
+            address_card.show(display, address_card.NEEDS_SETUP_SECONDS, port=web_port,
+                              title="Finish setup", done=lambda: not needs_setup(cfg))
+        else:
+            address_card.show(display, seconds, port=web_port)
 
     # ------------------------------------------------------------------
     # Run main loop (blocks)

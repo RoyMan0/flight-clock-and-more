@@ -16,6 +16,8 @@ import struct
 import threading
 import time
 
+from utilities.paths import DATA_ROOT, DESKTOP
+
 log = logging.getLogger(__name__)
 
 # ------------------------------------------------------------------
@@ -369,9 +371,9 @@ GRACE_SECONDS = 25      # at startup, how long the saved Wi-Fi gets before the h
 
 
 class SetupSession:
-    """What the wizard (web thread) and the setup loop share. The chosen Wi-Fi is only joined
-    after Save & Start: the one radio can't keep the hotspot up meanwhile, so joining earlier
-    would cut the phone off in the middle of the wizard."""
+    """What the Wi-Fi page (web thread) and the setup loop share. Joining the chosen Wi-Fi ends
+    the hotspot (there's one radio), so the hotspot only asks for the Wi-Fi; the rest of the
+    wizard runs from the clock's address on the home network, where it can look up addresses."""
 
     def __init__(self):
         self.networks: list[dict] = []      # scanned before the hotspot started
@@ -394,6 +396,23 @@ def _configured(cfg) -> bool:
         return any(float(v or 0) for v in home)
     except (TypeError, ValueError):
         return False
+
+
+_SETUP_DONE = os.path.join(DATA_ROOT, "data", "setup_done")
+
+
+def needs_setup(cfg) -> bool:
+    """Online but never set up: the web page opens the wizard, and the panel keeps showing the
+    address. Ends with a home location, or once the wizard is finished or skipped."""
+    return not DESKTOP and not _configured(cfg) and not os.path.exists(_SETUP_DONE)
+
+
+def mark_setup_done():
+    try:
+        os.makedirs(os.path.dirname(_SETUP_DONE), exist_ok=True)
+        open(_SETUP_DONE, "w").close()
+    except OSError as e:
+        log.warning(f"[setup] Couldn't mark setup as done: {e}")
 
 
 def _serve_hotspot(session: SetupSession) -> str:

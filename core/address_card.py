@@ -25,6 +25,7 @@ GREY, WHITE, YELLOW, CYAN = (150, 150, 160), (235, 235, 235), (255, 200, 60), (8
 # The setup wizard leaves this behind when it finishes; the next start shows the card longer
 JUST_SET_UP = os.path.join(DATA_ROOT, "data", "just_set_up")
 BOOT_SECONDS, AFTER_SETUP_SECONDS = 20, 60
+NEEDS_SETUP_SECONDS = 30 * 60       # not set up yet: until the wizard is done, or this long
 
 
 def mark_just_set_up():
@@ -68,7 +69,7 @@ def local_ip() -> str:
         return ""
 
 
-def render(ip: str, port: int) -> Image.Image:
+def render(ip: str, port: int, title: str = "Settings at") -> Image.Image:
     """The card: what it is, the IP, the port, and that it's on the home network."""
     from plugins.transit.render import _FONT, _bdf_draw, _bdf_width
 
@@ -81,17 +82,19 @@ def render(ip: str, port: int) -> Image.Image:
         centre(6, "Joining", GREY)
         centre(14, "Wi-Fi...", WHITE)
         return img
-    centre(0, "Settings at", GREY)
+    centre(0, title, GREY)
     centre(8, ip, YELLOW)
     centre(16, f"port {port}", CYAN)
     centre(25, "on your Wi-Fi", GREY)      # the page is only reachable on the home network
     return img
 
 
-def show(display, seconds: float, port: int = 8080, wait_for_network: float = 30.0):
+def show(display, seconds: float, port: int = 8080, wait_for_network: float = 30.0,
+         title: str = "Settings at", done=None):
     """Show the card for `seconds` once the clock has an address. While it's still joining
     Wi-Fi (just after setup), shows "Joining Wi-Fi..." for up to `wait_for_network` seconds;
-    with no address by then it gives up quietly. Never raises: the clock must start anyway."""
+    with no address by then it gives up quietly. `done()` ends it early.
+    Never raises: the clock must start anyway."""
     if seconds <= 0:
         return
     try:
@@ -107,9 +110,9 @@ def show(display, seconds: float, port: int = 8080, wait_for_network: float = 30
             log.info("[address] No network address yet; skipping the address card")
             return
         log.info(f"[address] Settings page: http://{ip}:{port}")
-        frame = render(ip, port)
+        frame = render(ip, port, title)
         end = time.monotonic() + seconds
-        while time.monotonic() < end:
+        while time.monotonic() < end and not (done and done()):
             push_pil_to_canvas(frame, display)
             display.swap()
             time.sleep(0.5)

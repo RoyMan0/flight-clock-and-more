@@ -1,6 +1,8 @@
 """
-Setup blueprint — served only during first-boot WiFi setup mode.
-Handles the full configuration wizard at /setup.
+Setup blueprint — the first-boot wizard at /setup, in two parts on the Pi:
+  1. through the FltClk hotspot (setup mode): only the Wi-Fi
+  2. from the clock's address on the home network: location, keys, modules
+The desktop app has only part 2.
 """
 
 import subprocess
@@ -12,7 +14,6 @@ import sys
 from flask import Blueprint, current_app, jsonify, redirect, render_template, request
 
 from utilities.paths import DESKTOP
-from core.setup_mode import HOTSPOT_IP
 
 import logging
 log = logging.getLogger(__name__)
@@ -86,6 +87,7 @@ def _get_current_timezone() -> str:
     return ""
 
 setup_bp = Blueprint("setup", __name__)
+captive_bp = Blueprint("captive", __name__)     # setup mode only: sends every visit to /setup
 
 # Written by setup_mode.run_setup_mode() so the wizard can signal "done"
 _stop_event: threading.Event | None = None
@@ -114,7 +116,19 @@ def _note_activity():
 
 @setup_bp.get("/setup/ping")
 def setup_ping():
-    return jsonify({"ok": True})
+    """Keeps the hotspot up, and tells the hotspot's last page when the clock is ready on the
+    home Wi-Fi. That page comes from another address, hence the CORS header."""
+    r = jsonify({"ok": True, "ready": _session is None})
+    r.headers["Access-Control-Allow-Origin"] = "*"
+    return r
+
+
+@setup_bp.get("/setup/skip")
+def setup_skip():
+    """Use the settings page instead of the wizard."""
+    from core.setup_mode import mark_setup_done
+    mark_setup_done()
+    return redirect("/config")
 
 
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -144,14 +158,14 @@ for _path in _CAPTIVE_PATHS:
             return redirect("/setup", code=302)
         _view.__name__ = f"captive_{p.strip('/').replace('.', '_').replace('-', '_')}"
         return _view
-    setup_bp.add_url_rule(_path, view_func=_make_redirect())
+    captive_bp.add_url_rule(_path, view_func=_make_redirect())
 
 
 # ------------------------------------------------------------------
 # Main wizard page
 # ------------------------------------------------------------------
 
-@setup_bp.get("/")
+@captive_bp.get("/")
 def root():
     return redirect("/setup")
 
@@ -164,6 +178,10 @@ def _short_hostname() -> str:
 @setup_bp.get("/setup")
 def setup_page():
     cfg = _cfg()
+    if not DESKTOP and _session is None and _stop_event is None:
+        from core.setup_mode import needs_setup
+        if not needs_setup(cfg):
+            return redirect("/")
     location = cfg.get("location") or {}
     plugins_cfg = cfg.get("plugins") or {}
     plugin_order = cfg.get("plugin_order") or []
@@ -198,7 +216,7 @@ def setup_page():
         flights_email=flights_cfg.get("email", ""),
         timezones=_get_timezones(),
         current_timezone=sys_tz,
-        hotspot_ip=HOTSPOT_IP,
+        hotspot=_session is not None,
         pi_hostname=_short_hostname(),
     )
 
@@ -209,104 +227,32 @@ def setup_page():
 
 @setup_bp.get("/setup/networks")
 def setup_networks():
-    if _session:
-        # Scanning can knock phones off the hotspot, so show the list from before it started
-        if request.args.get("rescan") or not _session.networks:
-            from core.setup_mode import scan_networks
-            _session.networks = scan_networks() or _session.networks
-        return jsonify({"ok": True, "networks": _session.networks, "current": ""})
-    try:
-        subprocess.run(["sudo", "nmcli", "dev", "wifi", "rescan"],
-                       capture_output=True, timeout=8)
-        result = subprocess.run(
-            ["sudo", "nmcli", "-e", "yes", "-t", "-f",
-             "SSID,SIGNAL,SECURITY", "dev", "wifi", "list"],
-            capture_output=True, text=True, timeout=10,
-        )
-        active = subprocess.run(
-            ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"],
-            capture_output=True, text=True, timeout=5,
-        )
-        current_ssid = ""
-        for line in active.stdout.splitlines():
-            if line.startswith("yes:"):
-                current_ssid = line[4:].replace("\\:", ":")
-                break
-        networks = []
-        seen = set()
-        for line in result.stdout.splitlines():
-            parts = line.rsplit(":", 2)
-            if len(parts) == 3:
-                ssid, signal, security = parts[0].replace("\\:", ":"), parts[1], parts[2]
-            elif len(parts) == 2:
-                ssid, signal, security = parts[0].replace("\\:", ":"), parts[1], ""
-            else:
-                continue
-            if not ssid or ssid in seen:
-                continue
-            seen.add(ssid)
-            try:
-                sig_int = int(signal)
-            except ValueError:
-                sig_int = 0
-            networks.append({
-                "ssid": ssid, "signal": sig_int,
-                "security": security, "current": ssid == current_ssid,
-            })
-        networks.sort(key=lambda x: x["signal"], reverse=True)
-        return jsonify({"ok": True, "networks": networks, "current": current_ssid})
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e), "networks": [], "current": ""}), 500
+    if not _session:
+        return jsonify({"ok": False, "error": "not available"}), 404
+    # Scanning can knock phones off the hotspot, so show the list from before it started
+    if request.args.get("rescan") or not _session.networks:
+        from core.setup_mode import scan_networks
+        _session.networks = scan_networks() or _session.networks
+    return jsonify({"ok": True, "networks": _session.networks, "error": _session.error})
 
 
 @setup_bp.post("/setup/connect")
 def setup_connect():
+    """Save the chosen Wi-Fi. setup_mode then leaves the hotspot, joins it and restarts the
+    app; if it can't join, the hotspot comes back with an error."""
+    if not _session:
+        return jsonify({"ok": False, "error": "not available"}), 404
     data = request.get_json(force=True)
     ssid = data.get("ssid", "").strip()
     password = data.get("password", "")
     if not ssid:
-        return jsonify({"ok": False, "error": "SSID required"}), 400
-
-    if _session:                        # joined after Save & Start: it ends the hotspot
-        if password and not 8 <= len(password) <= 64:
-            return jsonify({"ok": False, "error": "Wi-Fi passwords have at least 8 characters"}), 400
-        _session.pending = (ssid, password)
-        _session.error = ""
-        return jsonify({"ok": True, "deferred": True})
-
-    def _connect():
-        cmd = ["sudo", "nmcli", "dev", "wifi", "connect", ssid]
-        if password:
-            cmd += ["password", password]
-        subprocess.run(cmd, capture_output=True, timeout=30)
-
-    threading.Thread(target=_connect, daemon=True).start()
+        return jsonify({"ok": False, "error": "Pick a network first"}), 400
+    if password and not 8 <= len(password) <= 64:
+        return jsonify({"ok": False, "error": "Wi-Fi passwords have at least 8 characters"}), 400
+    _session.pending = (ssid, password)
+    _session.error = ""
+    _session.finished.set()
     return jsonify({"ok": True})
-
-
-@setup_bp.get("/setup/status")
-def setup_status():
-    if _session:
-        return jsonify({"ok": True, "connected": False, "ssid": "", "error": _session.error})
-    try:
-        result = subprocess.run(
-            ["nmcli", "-t", "-f", "STATE", "general"],
-            capture_output=True, text=True, timeout=10,
-        )
-        connected = result.stdout.strip().lower().startswith("connected")
-        ssid = ""
-        if connected:
-            active = subprocess.run(
-                ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"],
-                capture_output=True, text=True, timeout=5,
-            )
-            for line in active.stdout.splitlines():
-                if line.startswith("yes:"):
-                    ssid = line[4:].replace("\\:", ":")
-                    break
-        return jsonify({"ok": True, "connected": connected, "ssid": ssid})
-    except Exception as e:
-        return jsonify({"ok": False, "error": str(e), "connected": False, "ssid": ""}), 500
 
 
 # ------------------------------------------------------------------
@@ -448,10 +394,6 @@ def setup_geocode():
 
 @setup_bp.post("/setup/finish")
 def setup_finish():
-    if _session:                        # setup_mode leaves the hotspot, joins the Wi-Fi and restarts
-        _session.finished.set()
-        return jsonify({"ok": True})
-
     # Signal display loop to stop
     if _stop_event:
         _stop_event.set()
@@ -461,7 +403,9 @@ def setup_finish():
         threading.Thread(target=lambda: (time.sleep(0.8), restart_cb()), daemon=True).start()
         return jsonify({"ok": True})
 
-    # Restart the app via systemd (which will now have WiFi and skip setup mode)
+    # Restart the app via systemd with the new settings
+    from core.setup_mode import mark_setup_done
+    mark_setup_done()
     from core.address_card import mark_just_set_up
     mark_just_set_up()                  # the restarted clock shows its address for a minute
 

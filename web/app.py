@@ -50,13 +50,17 @@ def create_app(cfg=None, display=None, plugin_manager=None, setup_mode=False):
     # Register blueprints
     # ------------------------------------------------------------------
     if setup_mode:
-        from web.blueprints.setup import setup_bp
+        from web.blueprints.setup import captive_bp, setup_bp
+        app.register_blueprint(captive_bp)
         app.register_blueprint(setup_bp)
     else:
         from web.blueprints.api import api_bp
         from web.blueprints.pages import pages_bp
         app.register_blueprint(api_bp, url_prefix="/api")
         app.register_blueprint(pages_bp)
+        if not DESKTOP:                 # a Pi finishes the wizard here, once it's on the Wi-Fi
+            from web.blueprints.setup import setup_bp
+            app.register_blueprint(setup_bp)
 
     # ------------------------------------------------------------------
     # Legacy routes (preserved)
