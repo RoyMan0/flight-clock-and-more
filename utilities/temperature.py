@@ -57,12 +57,10 @@ _forecast_next_fetch: Optional[datetime] = None
 
 # Attempt to load config data
 try:
-    from config import TOMORROW_API_KEY
     from config import FORECAST_DAYS
 
 except (ModuleNotFoundError, NameError, ImportError):
     # If there's no config data
-    TOMORROW_API_KEY = None
     FORECAST_DAYS = 3
 
 _last_units: Optional[str] = None
@@ -96,7 +94,24 @@ def _flush_if_units_changed() -> None:
         logging.info(f"[Temp] Units changed {_last_units}→{current}, cache flushed")
     _last_units = current
 
+
+def _api_key() -> str:
+    """Read when needed, so a key added on the config page works without a restart."""
+    from core.config_manager import get_config
+    return str(get_config().get_secret("tomorrow_api_key") or "").strip()
+
+
+def _without_key(what: str, fetch, empty):
+    """No Tomorrow.io key: Open-Meteo instead, which needs none."""
+    try:
+        return fetch()
+    except Exception as e:
+        logging.error(f"[Weather] Open-Meteo {what} failed: {e}")
+        return empty
+
+
 from config import TEMPERATURE_LOCATION
+from utilities import open_meteo
 from utilities.background import run_once
 
 def is_dns_error(exc: Exception) -> bool:
@@ -160,6 +175,8 @@ def _set_rate_limited():
 
 def grab_temperature_and_humidity():
     _flush_if_units_changed()
+    if not _api_key():
+        return _without_key("temperature", lambda: open_meteo.current(TEMPERATURE_LOCATION, _get_units()), (None, None))
     if _is_rate_limited():
         return None, None
 
@@ -170,7 +187,7 @@ def grab_temperature_and_humidity():
             params={
                 "location": TEMPERATURE_LOCATION,
                 "units": _get_units(),
-                "apikey": TOMORROW_API_KEY
+                "apikey": _api_key()
             },
             timeout=(5, 20)
         )
@@ -208,6 +225,8 @@ def grab_temperature_and_humidity():
         
 def grab_forecast(tag="unknown"):
     _flush_if_units_changed()
+    if not _api_key():
+        return _without_key("forecast", lambda: open_meteo.daily(TEMPERATURE_LOCATION, _get_units(), int(FORECAST_DAYS)), [])
     if _is_rate_limited():
         return []
 
@@ -222,7 +241,7 @@ def grab_forecast(tag="unknown"):
                 "accept": "application/json",
                 "content-type": "application/json"
             },
-            params={"apikey": TOMORROW_API_KEY},
+            params={"apikey": _api_key()},
             json={
                 "location": TEMPERATURE_LOCATION,
                 "units": _get_units(),
@@ -349,13 +368,15 @@ PERIODS = (("Nite", 0, 5), ("Morn", 6, 11), ("Aft", 12, 17), ("Eve", 18, 23))
 def grab_hourly_forecast(tag="unknown") -> list:
     """About 36 hours of hourly temperature + weather code."""
     _flush_if_units_changed()
+    if not _api_key():
+        return _without_key("hourly forecast", lambda: open_meteo.hourly(TEMPERATURE_LOCATION, _get_units()), [])
     if _is_rate_limited():
         return []
     try:
         resp = get_session().post(
             f"{TOMORROW_API_URL}/timelines",
             headers={"Accept-Encoding": "gzip", "accept": "application/json", "content-type": "application/json"},
-            params={"apikey": TOMORROW_API_KEY},
+            params={"apikey": _api_key()},
             json={
                 "location": TEMPERATURE_LOCATION,
                 "units": _get_units(),

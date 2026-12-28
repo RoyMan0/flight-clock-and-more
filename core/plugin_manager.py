@@ -113,10 +113,10 @@ class PluginManager:
         self.build_rotation()
 
         if not self._rotation:
-            log.error("[plugins] No plugins in rotation. Check config plugin_order and enabled flags.")
-            return
-
-        self._switch_to(self._rotation[0])
+            # Keep running: returning ended the app, and systemd restarted it every few seconds
+            log.warning("[plugins] No modules are turned on")
+        else:
+            self._switch_to(self._rotation[0])
 
         log.info("[plugins] Starting main loop")
         try:
@@ -219,6 +219,10 @@ class PluginManager:
             if self._active_id == ended and candidate_id != ended:
                 return
 
+        if not self._rotation:
+            self._draw_nothing_on()
+            return
+
         # --- Check if it's time to advance rotation ---
         active = self._active_plugin()
         if active is None:
@@ -247,6 +251,12 @@ class PluginManager:
             self._advance_rotation()
             return  # skip swap; next frame the new plugin will draw
 
+        self.display.swap()
+
+    def _draw_nothing_on(self):
+        from core.address_card import render_lines
+        from plugins.transit.render import push_pil_to_canvas
+        push_pil_to_canvas(render_lines("No modules", "turned on"), self.display)
         self.display.swap()
 
     def _active_plugin(self):

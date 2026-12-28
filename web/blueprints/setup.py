@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 # rotation until they're configured on the Config page. Keep in step with
 # window.PLUGIN_NAMES in base.html when adding a module.
 KNOWN_PLUGINS = [
-    ("clock_weather",           "Clock & Weather",         "Always on"),
+    ("clock_weather",           "Clock & Weather",         "Time, weather and forecast (no key needed)"),
     ("flight_tracker",          "Overhead Flights",        "Planes passing overhead (interrupts the rotation)"),
     ("specific_flight_tracker", "Specific Flight Tracker", "Follow flights you name on the Config page (AirLabs key)"),
     ("stock_ticker",            "Stock Ticker",            "Add symbols on the Config page"),
@@ -87,6 +87,7 @@ def _get_current_timezone() -> str:
     return ""
 
 setup_bp = Blueprint("setup", __name__)
+_STARTED = str(time.time())             # changes at every start, so the page can tell a restart is over
 captive_bp = Blueprint("captive", __name__)     # setup mode only: sends every visit to /setup
 
 # Written by setup_mode.run_setup_mode() so the wizard can signal "done"
@@ -118,7 +119,7 @@ def _note_activity():
 def setup_ping():
     """Keeps the hotspot up, and tells the hotspot's last page when the clock is ready on the
     home Wi-Fi. That page comes from another address, hence the CORS header."""
-    r = jsonify({"ok": True, "ready": _session is None})
+    r = jsonify({"ok": True, "ready": _session is None, "started": _STARTED})
     r.headers["Access-Control-Allow-Origin"] = "*"
     return r
 
@@ -127,6 +128,9 @@ def setup_ping():
 def setup_skip():
     """Use the settings page instead of the wizard."""
     from core.setup_mode import mark_setup_done
+    cfg = _cfg()
+    if not any(p.get("enabled") for p in (cfg.get("plugins") or {}).values()):
+        cfg.save_plugin_config("clock_weather", {**cfg.get_plugin_config("clock_weather"), "enabled": True})
     mark_setup_done()
     return redirect("/config")
 
@@ -196,7 +200,7 @@ def setup_page():
             "id":       pid,
             "label":    label,
             "note":     note,
-            "enabled":  pcfg.get("enabled", False),
+            "enabled":  pid == "clock_weather" or pcfg.get("enabled", False),
             "duration": pcfg.get("display_duration", 30),
         })
 
@@ -349,6 +353,10 @@ def setup_save():
         if existing["enabled"]:
             new_order.append(pid)
 
+    if not new_order:                   # never an empty panel
+        cfg.save_plugin_config("clock_weather", {**cfg.get_plugin_config("clock_weather"), "enabled": True})
+        new_order.append("clock_weather")
+
     # Keep the existing order for modules that stay on, then add newly enabled
     # ones. Modules the wizard doesn't list (e.g. Snow Report) keep their place —
     # rebuilding the order from the wizard's list used to drop them.
@@ -406,8 +414,9 @@ def setup_finish():
     # Restart the app via systemd with the new settings
     from core.setup_mode import mark_setup_done
     mark_setup_done()
-    from core.address_card import mark_just_set_up
-    mark_just_set_up()                  # the restarted clock shows its address for a minute
+    from core.address_card import mark_just_set_up, restarting
+    mark_just_set_up(0)                 # they have the page open: go straight to the clock
+    restarting.set()                    # the panel says "All set! Starting..."
 
     def _restart():
         time.sleep(0.8)

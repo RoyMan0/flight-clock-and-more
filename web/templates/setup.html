@@ -292,7 +292,7 @@
         <ol style="padding-left:20px; margin-top:6px;">
           <li>The clock restarts and joins your Wi-Fi. This page and FltClk go away.</li>
           <li>Put this phone or computer back on your home Wi-Fi.</li>
-          <li>The clock shows its web address. Open it in your browser to finish setting up:
+          <li>The clock shows a <strong>second QR code</strong>. Scan it to finish setting up:
               your location, modules and other settings.</li>
         </ol>
       </div>
@@ -327,13 +327,13 @@
           <label>Latitude</label>
           <input type="number" id="loc-lat" step="0.0001"
                  placeholder="e.g. 40.7128"
-                 value="{{ location.get('location_home', [0,0])[0] }}">
+                 value="{{ location.get('location_home', [0,0])[0] or '' }}">
         </div>
         <div class="field">
           <label>Longitude</label>
           <input type="number" id="loc-lon" step="0.0001"
                  placeholder="e.g. -74.0060"
-                 value="{{ location.get('location_home', [0,0])[1] }}">
+                 value="{{ location.get('location_home', [0,0])[1] or '' }}">
         </div>
       </div>
 
@@ -406,7 +406,7 @@
 
     <div class="btn-row">
       {% if not desktop %}<a class="btn btn-ghost" href="/setup/skip" style="text-decoration:none; text-align:center;">Skip setup</a>{% endif %}
-      <button class="btn btn-primary" onclick="nextStep()">Next</button>
+      <button class="btn btn-primary" onclick="nextFromLocation()">Next</button>
     </div>
   </section>
 
@@ -423,7 +423,7 @@
                placeholder="Paste key or leave blank"
                value="{{ secrets.get('tomorrow_api_key','') }}"
                autocomplete="off">
-        <div class="key-tip">Free: 500 calls a day, plenty for the clock. The clock's current weather and forecast.
+        <div class="key-tip">Free: 500 calls a day, plenty for the clock. Optional: without it the weather comes from Open-Meteo, which needs no key.
           <a href="https://app.tomorrow.io/signup" target="_blank" rel="noopener">Get a key</a>
           (after signing up it's under <b>Development → API Keys</b>).</div>
       </div>
@@ -497,8 +497,7 @@
         </div>
         <label class="toggle">
           <input type="checkbox" id="tog-{{ p.id }}"
-                 {% if p.enabled %}checked{% endif %}
-                 {% if p.id == 'clock_weather' %}disabled{% endif %}>
+                 {% if p.enabled %}checked{% endif %}>
           <span class="slider"></span>
         </label>
       </div>
@@ -506,7 +505,7 @@
     </div>
 
     <div class="note">
-      Clock &amp; Weather is always on. Anything that needs more setup (stops, cities,
+      Anything that needs more setup (stops, cities,
       music sources, calendar links…) can be switched on now and finished later on the
       <b>Config</b> page — until then it's simply skipped in the rotation.
     </div>
@@ -557,8 +556,8 @@
 <div id="finish-screen">
   <div class="big-icon">✅</div>
   <h2>You're all set!</h2>
-  <p>The display is restarting with your settings.<br>
-     The main dashboard will be available at<br>
+  <p>The clock is starting with your settings. This page moves on by itself.<br>
+     Bookmark it for later:<br>
      <strong id="dashboard-url"></strong></p>
   <div id="redirect-countdown" style="font-size:13px; color:var(--muted); margin-bottom:20px;"></div>
   <a id="dashboard-link" href="/" class="btn btn-primary" style="max-width:240px; margin:0 auto; text-decoration:none; display:block; text-align:center; padding:14px;">
@@ -570,13 +569,13 @@
     <p>The clock is restarting and joining <strong id="joining-ssid"></strong>. It takes about a minute.</p>
     <ol style="padding-left:20px; line-height:1.6;">
       <li>Put this phone or computer back on <strong>your home Wi-Fi</strong>.</li>
-      <li>The clock shows <strong>Finish setup</strong> and its address, like <strong>192.168.1.42</strong> and <strong>port 8080</strong>.</li>
-      <li>Open <strong>http://&lt;that address&gt;:8080</strong> in your browser, for example <strong>http://192.168.1.42:8080</strong>,
-          to finish setting up. <strong>Bookmark it</strong>: that's where all the settings are.</li>
+      <li>Wait for the clock to show a new QR code with <strong>Scan to finish</strong>.</li>
+      <li><strong>Scan it</strong> with the camera to finish setting up. No camera? Type the address beside it,
+          like <strong>http://192.168.1.42:8080</strong>. Bookmark that page: all the settings are there.</li>
     </ol>
     <p style="font-size:13px; color:var(--muted); margin-top:16px;">If you leave this page open, it may take you there by itself.
        On an iPhone, iPad or Mac, <strong id="local-url"></strong> usually works too.</p>
-    <p style="font-size:13px; color:var(--muted);">If the QR code comes back, the clock couldn't join: join FltClk again and check the Wi-Fi password.</p>
+    <p style="font-size:13px; color:var(--muted);">If the clock shows <strong>Join WIFI</strong> again, it couldn't join: join FltClk again and check the Wi-Fi password.</p>
   </div>
 </div>
 
@@ -610,6 +609,20 @@ function showStep(idx) {
   window.scrollTo(0, 0);
 }
 
+let warnedNoLocation = false;
+function nextFromLocation() {
+  const lat = parseFloat(document.getElementById('loc-lat').value) || 0;
+  const lon = parseFloat(document.getElementById('loc-lon').value) || 0;
+  if (!lat && !lon && !warnedNoLocation) {
+    warnedNoLocation = true;
+    const el = document.getElementById('addr-status');
+    el.textContent = 'Type your address and tap Find, then pick it from the list. Weather and flights need it. (Tap Next again to go on without it.)';
+    el.style.color = 'var(--accent)';
+    window.scrollTo(0, 0);
+    return;
+  }
+  nextStep();
+}
 function nextStep() { showStep(currentStep + 1); }
 function prevStep() { showStep(currentStep - 1); }
 
@@ -743,7 +756,7 @@ function buildReview() {
     <b>AirLabs API:</b> ${alKey ? '✓ Set' : '— not set'}<br>
     <b>FlightAware API:</b> ${faKey ? '✓ Set' : '— not set'}<br>
     <b>OpenWeatherMap API:</b> ${owmKey ? '✓ Set' : '— not set'}<br>
-    <b>Plugins:</b> ${enabledPlugins.join(', ') || 'clock_weather only'}
+    <b>Plugins:</b> ${enabledPlugins.join(', ') || 'Clock & Weather only'}
   `;
 }
 
@@ -797,12 +810,14 @@ async function saveAndFinish() {
     alert('Error saving config: ' + e.message + '. Please try Save & Start again.');
     return;
   }
+  let started = '';
+  try { started = (await fetch('/setup/ping').then(r => r.json())).started; } catch (_) {}
   // Saved. The finish call restarts the app, which can cut its answer short: not an error.
   try { await fetch('/setup/finish', { method:'POST' }); } catch (_) {}
-  showFinish();
+  showFinish(started);
 }
 
-function showFinish() {
+function showFinish(started) {
   document.getElementById('wizard').style.display = 'none';
   document.getElementById('step-dots').style.display = 'none';
   const fin = document.getElementById('finish-screen');
@@ -828,18 +843,19 @@ function showFinish() {
     return;
   }
   document.getElementById('dashboard-url').textContent = 'http://' + host + ':8080';
-  document.getElementById('dashboard-link').href = 'http://' + host + ':8080';
-
-  let secs = 15;
+  const link = document.getElementById('dashboard-link');
+  link.style.display = 'none';
   const cd = document.getElementById('redirect-countdown');
-  const timer = setInterval(() => {
-    secs--;
-    cd.textContent = 'Redirecting in ' + secs + 's…';
-    if (secs <= 0) {
-      clearInterval(timer);
-      window.location.href = 'http://' + host + ':8080';
-    }
-  }, 1000);
+  cd.innerHTML = '<span class="spinner"></span> Starting…';
+  // Move on once the clock has restarted; a fixed wait was too short on a slow Pi
+  let tries = 0;
+  const timer = setInterval(async () => {
+    if (++tries === 45) { cd.textContent = 'This is taking longer than usual.'; link.style.display = 'block'; }
+    try {
+      const d = await fetch('/setup/ping', { cache: 'no-store' }).then(r => r.json());
+      if (d.started !== started) { clearInterval(timer); window.location.href = '/'; }
+    } catch (_) {}
+  }, 2000);
 }
 
 // ── Home location: address → coordinates (OpenStreetMap lookup on the device) ──
@@ -899,6 +915,10 @@ async function useMacLocation() {
 // ── Init ──────────────────────────────────────────────────────────
 buildDots();
 let pingTimer = null;
+if (!DESKTOP && !HOTSPOT) {              // start from the phone's own timezone
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone, sel = document.getElementById('loc-timezone');
+  if ([...sel.options].some(o => o.value === tz)) sel.value = tz;
+}
 if (HOTSPOT) {
   scanNetworks(false);
   pingTimer = setInterval(() => fetch('/setup/ping').catch(() => {}), 30000);   // keeps the hotspot up

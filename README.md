@@ -105,7 +105,7 @@ Don't want to solder, print a case or run an installer? I'll build one for you: 
 
 - **What you get:** a finished clock (Raspberry Pi, bonnet, 64×32 LED panel, tinted acrylic front, 3D-printed case and USB-C power adapter) with the software installed and tested.
 - **What changes the price:** the panel size (P4 is about 10 × 5 in; a smaller P3 or P2.5 is also possible), the case colour, and whether you want a USB-C charger included.
-- **Setting it up:** plug it into any USB-C charger (10 W or more) or a computer's USB-C port, and it shows a QR code to join its **FltClk** Wi-Fi from your phone. Pick your home Wi-Fi. The clock joins it and shows its web address: open that to finish the setup wizard (location, modules and keys). No computer needed. Afterwards, change anything from the clock's web page on your home network (see [Finding your clock's web page](#finding-your-clocks-web-page)).
+- **Setting it up:** plug it into any USB-C charger (10 W or more) or a computer's USB-C port, and it shows a QR code to join its **FltClk** Wi-Fi from your phone. Pick your home Wi-Fi. The clock joins it and shows a second QR code: scan that to finish the setup wizard (location, modules and keys). No computer needed. Afterwards, change anything from the clock's web page on your home network (see [Finding your clock's web page](#finding-your-clocks-web-page)).
 
 Email me at **[rdhobbs@gmail.com](mailto:rdhobbs@gmail.com?subject=Flight%20Clock%20build)** with what you'd like and roughly where you are (for shipping), and I'll get back to you with a price and timing.
 
@@ -164,7 +164,7 @@ The clock's settings live on a web page served by the clock itself, at **`http:/
 - **Bookmark it**, or on a phone use *Add to Home Screen*, so it's one tap away.
 - **Tip:** in your router's settings, reserve the clock's IP address (often called a *DHCP reservation* or *fixed IP*), so the address and your bookmark never change.
 
-If the Pi can't join your Wi-Fi, it makes its own network called **FltClk** and shows a QR code on the panel: scan it with your phone and pick your Wi-Fi. The clock then joins it and shows the address where you finish setting up.
+If the Pi can't join your Wi-Fi, it makes its own network called **FltClk** and shows a QR code on the panel: scan it with your phone and pick your Wi-Fi. The clock then joins it and shows a second QR code to finish setting up.
 
 ### 5. API keys
 
@@ -172,7 +172,7 @@ All free. Only the weather key is needed to start; add others when you turn on t
 
 | Service | Used for | Sign up |
 |---|---|---|
-| **Tomorrow.io** | Weather and forecast | [app.tomorrow.io/signup](https://app.tomorrow.io/signup) |
+| **Tomorrow.io** | Weather and forecast (without a key they come from Open-Meteo) | [app.tomorrow.io/signup](https://app.tomorrow.io/signup) |
 | **AirLabs** | Flight routes and delays (1,000 lookups a month) | [airlabs.co/signup](https://airlabs.co/signup) |
 | **FlightAware AeroAPI** | More flight lookups (about $5 free a month) | [flightaware.com/aeroapi](https://www.flightaware.com/aeroapi/signup/personal) |
 | **AirNow** | Official US air quality readings (optional: it works without a key too) | [docs.airnowapi.org](https://docs.airnowapi.org/account/request/) |
@@ -227,7 +227,7 @@ Flight Clock grew out of **[plane-tracker-rgb-pi](https://github.com/c0wsaysmoo/
 
 Since then I've rebuilt a lot of it and added a lot on top: the module system and all the modules beyond the clock and flights, the web setup wizard and config pages, the one-command installer, the flight lookup chain, logs and maps, and the Mac and Windows app.
 
-The LED panel runs on Henner Zeller's [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix). Weather from [Tomorrow.io](https://www.tomorrow.io), air quality from [AirNow](https://www.airnow.gov) and [Open-Meteo](https://open-meteo.com), aircraft positions from [adsb.fi](https://adsb.fi), [adsb.lol](https://adsb.lol), [OpenSky](https://opensky-network.org) and [Flightradar24](https://www.flightradar24.com), place names from [GeoNames](https://www.geonames.org) and [OpenStreetMap](https://www.openstreetmap.org).
+The LED panel runs on Henner Zeller's [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix). Weather from [Tomorrow.io](https://www.tomorrow.io), without a key from [Open-Meteo](https://open-meteo.com); air quality from [AirNow](https://www.airnow.gov) and [Open-Meteo](https://open-meteo.com), aircraft positions from [adsb.fi](https://adsb.fi), [adsb.lol](https://adsb.lol), [OpenSky](https://opensky-network.org) and [Flightradar24](https://www.flightradar24.com), place names from [GeoNames](https://www.geonames.org) and [OpenStreetMap](https://www.openstreetmap.org).
 
 ---
 

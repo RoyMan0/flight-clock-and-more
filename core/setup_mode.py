@@ -128,10 +128,14 @@ def join_wifi(ssid: str, password: str) -> bool:
                 log.info("[setup] Joined the chosen Wi-Fi")
                 return True
             log.warning(f"[setup] Joining Wi-Fi failed (try {attempt + 1}): {r.stderr.strip()}")
+            wrong_password = "secrets were required" in r.stderr.lower()
         except subprocess.TimeoutExpired:
             log.warning(f"[setup] Joining Wi-Fi timed out (try {attempt + 1})")
+            wrong_password = False
         for uuid in _saved_wifi() - before:
             _nmcli("connection", "delete", uuid, sudo=True)
+        if wrong_password:
+            break                       # trying it again only keeps the person waiting
         time.sleep(3)
     return False
 
@@ -340,6 +344,11 @@ def stop_hotspot():
 # ------------------------------------------------------------------
 
 def generate_wifi_qr_matrix(ssid: str, password: str) -> list[list[bool]] | None:
+    return qr_matrix(f"WIFI:T:WPA;S:{ssid};P:{password};;")
+
+
+def qr_matrix(text: str) -> list[list[bool]] | None:
+    """The QR code for text, or None if it's too big for the panel."""
     try:
         import qrcode
         import qrcode.constants
@@ -348,7 +357,7 @@ def generate_wifi_qr_matrix(ssid: str, password: str) -> list[list[bool]] | None
             box_size=1,
             border=0,
         )
-        qr.add_data(f"WIFI:T:WPA;S:{ssid};P:{password};;")
+        qr.add_data(text)
         qr.make(fit=True)
         matrix = qr.get_matrix()
         size = len(matrix)

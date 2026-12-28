@@ -34,7 +34,7 @@
   "plugin_order": ["clock_weather", "flight_tracker", "specific_flight_tracker", "stock_ticker", "snow_report", "sports", "world_daylight", "ap_news", "event_countdown", "transit", "world_clock", "now_playing", "system_stats", "ai_usage", "calendar", "airport_heatmap", "maze"],
   "plugins": {
     "clock_weather": {
-      "enabled": false,
+      "enabled": true,
       "display_duration": 30,
       "forecast_days": 3,
       "animated_icons": true,

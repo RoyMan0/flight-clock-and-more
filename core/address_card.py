@@ -11,6 +11,7 @@ import logging
 import os
 import socket
 import subprocess
+import threading
 import time
 
 from PIL import Image
@@ -28,10 +29,16 @@ BOOT_SECONDS, AFTER_SETUP_SECONDS = 20, 60
 NEEDS_SETUP_SECONDS = 30 * 60       # not set up yet: until the wizard is done, or this long
 
 
-def mark_just_set_up():
+# Set by the wizard's last step: the panel says so until the app restarts
+restarting = threading.Event()
+
+
+def mark_just_set_up(seconds: int = AFTER_SETUP_SECONDS):
+    """How long the next start shows the address: 0 when the person is already on the page."""
     try:
         os.makedirs(os.path.dirname(JUST_SET_UP), exist_ok=True)
-        open(JUST_SET_UP, "w").close()
+        with open(JUST_SET_UP, "w") as f:
+            f.write(str(seconds))
     except OSError as e:
         log.debug(f"[address] couldn't mark setup: {e}")
 
@@ -41,11 +48,14 @@ def startup_seconds(on_boot: bool = True) -> int:
     display.show_address_at_startup switch: off skips ordinary restarts, but the card still
     shows after the setup wizard, when the person needs the address."""
     if os.path.exists(JUST_SET_UP):
+        seconds = AFTER_SETUP_SECONDS
         try:
+            with open(JUST_SET_UP) as f:
+                seconds = int(f.read().strip() or AFTER_SETUP_SECONDS)
             os.remove(JUST_SET_UP)
-        except OSError:
+        except (OSError, ValueError):
             pass
-        return AFTER_SETUP_SECONDS
+        return seconds
     return BOOT_SECONDS if on_boot else 0
 
 
@@ -89,11 +99,44 @@ def render(ip: str, port: int, title: str = "Settings at") -> Image.Image:
     return img
 
 
+def render_lines(*lines: str) -> Image.Image:
+    """A short centred message, the first line in yellow."""
+    from plugins.transit.render import _FONT, _bdf_draw, _bdf_width
+
+    img = Image.new("RGB", (W, H), (0, 0, 0))
+    y = (H - 8 * len(lines)) // 2 + 1
+    for i, text in enumerate(lines):
+        _bdf_draw(img, max(0, (W - _bdf_width(text, _FONT)) // 2), y + 8 * i, text, _FONT,
+                  WHITE if i else YELLOW)
+    return img
+
+
+def render_setup(ip: str, port: int) -> Image.Image:
+    """The wizard still has to be done: a QR code that opens it, and the address beside it."""
+    from core.setup_mode import qr_matrix
+    from plugins.transit.render import _FONT, _bdf_draw
+
+    matrix = qr_matrix(f"http://{ip}:{port}")
+    if not matrix or len(matrix) > 27 or ip.count(".") != 3:
+        return render(ip, port, "Finish setup")
+    img = Image.new("RGB", (W, H), (0, 0, 0))
+    top = (H - len(matrix)) // 2
+    for y, row in enumerate(matrix):
+        for x, on in enumerate(row):
+            if on:
+                img.putpixel((x + 1, y + top), (255, 255, 255))
+    a, b, c, d = ip.split(".")
+    for y, text, colour in ((0, "Scan to", GREY), (6, "finish", GREY), (13, f"{a}.{b}.", YELLOW),
+                            (19, f"{c}.{d}", YELLOW), (25, f":{port}", CYAN)):
+        _bdf_draw(img, 30, y, text, _FONT, colour)
+    return img
+
+
 def show(display, seconds: float, port: int = 8080, wait_for_network: float = 30.0,
-         title: str = "Settings at", done=None):
+         setup: bool = False, done=None):
     """Show the card for `seconds` once the clock has an address. While it's still joining
     Wi-Fi (just after setup), shows "Joining Wi-Fi..." for up to `wait_for_network` seconds;
-    with no address by then it gives up quietly. `done()` ends it early.
+    with no address by then it gives up quietly. `setup` shows the QR code for the wizard; `done()` ends it early.
     Never raises: the clock must start anyway."""
     if seconds <= 0:
         return
@@ -110,12 +153,17 @@ def show(display, seconds: float, port: int = 8080, wait_for_network: float = 30
             log.info("[address] No network address yet; skipping the address card")
             return
         log.info(f"[address] Settings page: http://{ip}:{port}")
-        frame = render(ip, port, title)
+        frame = render_setup(ip, port) if setup else render(ip, port)
         end = time.monotonic() + seconds
-        while time.monotonic() < end and not (done and done()):
+        while time.monotonic() < end and (restarting.is_set() or not (done and done())):
             push_pil_to_canvas(frame, display)
             display.swap()
             time.sleep(0.5)
+            if restarting.is_set():
+                push_pil_to_canvas(render_lines("All set!", "Starting..."), display)
+                display.swap()
+                time.sleep(30)              # the restart ends this
         display.clear()
+        display.swap()                      # or the card stays up until a module draws
     except Exception as e:
         log.warning(f"[address] Couldn't show the address card: {e}")

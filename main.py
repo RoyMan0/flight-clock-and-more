@@ -166,7 +166,7 @@ def main():
         from core.setup_mode import needs_setup
         if needs_setup(cfg):            # on the Wi-Fi, but the wizard is still to be done
             address_card.show(display, address_card.NEEDS_SETUP_SECONDS, port=web_port,
-                              title="Finish setup", done=lambda: not needs_setup(cfg))
+                              setup=True, done=lambda: not needs_setup(cfg))
         else:
             address_card.show(display, seconds, port=web_port)
 
