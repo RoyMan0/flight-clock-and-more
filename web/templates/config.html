@@ -170,7 +170,7 @@
                 </div>
                 <div class="form-check form-switch mb-0">
                   <input class="form-check-input" type="checkbox"
-                         :checked="pluginConfigs[pid]?.enabled !== false"
+                         :checked="!!pluginConfigs[pid]?.enabled"
                          @change="togglePlugin(pid, $event.target.checked)">
                 </div>
                 <a href="#" class="flex-grow-1 fw-semibold text-light text-decoration-none fc-plugin-link" style="min-width:0;overflow-wrap:anywhere"

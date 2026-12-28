@@ -127,4 +127,6 @@ class BasePlugin(ABC):
 
     @property
     def enabled(self) -> bool:
-        return bool(self.config.get("enabled", True))
+        # Off until the user turns it on: a module that arrives with an update isn't in the
+        # saved config yet, and must not start by itself.
+        return bool(self.config.get("enabled", False))

@@ -136,6 +136,8 @@ Two files, both gitignored:
 
 `ConfigManager` is a singleton (`get_config()`). Plugins receive their config slice via `cfg.get_plugin_config("plugin_id")`. The web UI fires `on_config_change()` callbacks on plugins when settings are saved — plugins don't need to restart to pick up config changes.
 
+**New modules are off by default.** `BasePlugin.enabled` is False when the saved config has no `enabled` for the module, which is the case on every existing clock after an update. Also put `"enabled": false` in `config.example.json`.
+
 `config.py` at the root is a **compatibility shim** that reads from `config.json`/`secrets.json` and exposes constants (e.g. `LOCATION_HOME`, `TOMORROW_API_KEY`). Legacy scenes import from it. New code should use `get_config()` directly.
 
 `TEMPERATURE_LOCATION` is derived at import time from `LOCATION_HOME` — it is not a separate config field. Do not add a `temperature_location` key to `config.json`; it will be ignored.
