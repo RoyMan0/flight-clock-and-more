@@ -21,27 +21,27 @@ Everything is set up from a web page on your phone or computer: no config files,
 
 ## What it can show
 
-Turn on any of these and set their order and time on screen:
+There are 17 modules. Turn on the ones you want and set their order and time on screen:
 
 | Module | What it shows |
 |---|---|
-| **Clock & Weather** | Time, date, temperature, and the next 3 days (or Morning / Afternoon / Evening / Night) with animated weather icons. Weather, air quality, airport and ISS alerts. |
-| **Overhead Flights** | Planes passing overhead: airline logo, route, delays colour-coded, aircraft type, distance and altitude. Interrupts the rotation when one appears, with an optional chime. |
+| **Clock & Weather** | Time, date, temperature, and the next 3 days (or Morning / Afternoon / Evening / Night) with animated weather icons. Weather, air quality, airport delay and ISS alerts. |
+| **Overhead Flights** | Planes passing overhead: airline logo, route, delays colour-coded, aircraft type, distance and altitude, or a radar view of everything nearby. Interrupts the rotation when one appears, with an optional chime. |
 | **Specific Flight Tracker** | A flight you name, from takeoff to landing: progress, time left, speed, altitude, and what it's flying over. Connecting flights too: add each leg of a trip and it follows them one after the other. |
-| **Sports** | Live and upcoming games for your leagues and teams, with score alerts. |
-| **Stock Ticker** | Your symbols and market indexes. |
-| **Calendar** | Upcoming events from iCloud, Google or any calendar link, with reminders. |
+| **Airport Heatmap** | Every arrival and departure at an airport you pick, building up into a glowing map of the routes planes really fly, coloured by altitude, with the planes in the air now as white dots. [More below](#airport-heatmap). |
+| **Sports** | Live and upcoming games for your leagues and teams (NFL, NBA, MLB, NHL, college and soccer), with score alerts. |
+| **Stock Ticker** | Prices and daily changes for your stocks and ETFs. |
+| **Calendar** | Upcoming events from iCloud, Google or any calendar link, one at a time or as a list, with reminders. |
 | **Snow Report** | New snow, base, runs and lifts open, and the forecast for ski resorts anywhere. |
 | **Now Playing** | The song on Spotify, Apple Music (on your Mac) or anything that scrobbles to Last.fm, as album art or EQ visualizers. |
 | **Transit** | Train and bus arrivals for your stops (Chicago, Denver, New York and more). |
 | **World Clock** | The time in any cities you pick, coloured by day and night. |
 | **World Daylight** | A world map with the day/night line, the sun and the moon. |
-| **Breaking News** | AP headlines. |
+| **Breaking News** | AP headlines, from the topics you choose: top news, world, politics, technology, science, sports and more. |
 | **Event Countdown** | Days, hours and minutes to your big day. |
-| **System Stats** | CPU, memory, temperature and network for the Pi and your other computers. |
-| **AI Usage** | Your Claude and ChatGPT plan limits. |
-| **Airport Heatmap** | Every arrival and departure at an airport you pick, building up into a glowing map coloured by altitude. |
-| **Maze** | Watch it build and solve mazes, or play one from your phone. |
+| **System Stats** | CPU, graphics, memory, disk and network for the Pi and your other computers. |
+| **AI Usage** | How much of your Claude and ChatGPT Codex plan limits you've used, and when they reset. |
+| **Maze** | Watch it build and solve mazes, or play one yourself from your phone: against the clock, against the solver, or Pac-Man style with ghosts. |
 
 The web page also has a live mirror of the panel, flight logs and maps (closest and farthest planes you've spotted), and a Display page to show any module on demand.
 
@@ -50,7 +50,21 @@ The web page also has a live mirror of the panel, flight logs and maps (closest 
 | <img src="docs/photos/flight-and-clock.jpg" alt="A flight from Toronto to Raleigh next to the clock" width="100%"><br>A flight and the clock | <img src="docs/photos/radar.jpg" alt="Radar view of the planes nearby" width="100%"><br>Radar view | <img src="docs/photos/world-daylight.jpg" alt="World map with day and night" width="100%"><br>World Daylight |
 | <img src="docs/photos/sports.jpg" alt="A live soccer score" width="100%"><br>Sports | <img src="docs/photos/transit.jpg" alt="Train arrivals" width="100%"><br>Transit | <img src="docs/photos/now-playing.jpg" alt="The song playing now with album art" width="100%"><br>Now Playing |
 | <img src="docs/photos/world-clock.jpg" alt="The time in four cities" width="100%"><br>World Clock | <img src="docs/photos/system-stats.jpg" alt="CPU, memory and disk" width="100%"><br>System Stats | <img src="docs/photos/ai-usage.jpg" alt="Claude plan usage" width="100%"><br>AI Usage |
-| <img src="docs/photos/snow-report.jpg" alt="A ski resort's snow report" width="100%"><br>Snow Report | | |
+| <img src="docs/photos/snow-report.jpg" alt="A ski resort's snow report" width="100%"><br>Snow Report | <img src="docs/photos/led-tracked-flight.jpg" alt="A tracked flight from Denver to Honolulu with 4 hours 46 minutes left" width="100%"><br>Specific Flight Tracker * | <img src="docs/photos/led-calendar.jpg" alt="A calendar event tomorrow at 9:30" width="100%"><br>Calendar * |
+| <img src="docs/photos/led-stocks.jpg" alt="Stock prices scrolling" width="100%"><br>Stock Ticker * | <img src="docs/photos/led-countdown.jpg" alt="19 days to a trip to Hawaii" width="100%"><br>Event Countdown * | <img src="docs/photos/led-maze.jpg" alt="A maze being solved" width="100%"><br>Maze * |
+
+<sub>* Drawn by the clock's software with sample data; the others are photos of the panel.</sub>
+
+### Airport Heatmap
+
+<img src="docs/photos/airport-heatmap.jpg" alt="The Airport Heatmap of Denver, in the Mac and Windows app on the left and on the LED panel on the right" width="100%">
+
+Denver's arrivals and departures in the [Mac and Windows app](https://github.com/RoyMan0/Flight-Clock-App) and on the LED panel. Pick any airport in Config and the clock follows every plane around it and draws its path.
+
+- **Colour is height above the airport.** Arrivals come in blue and purple and turn red as they descend; departures leave red and orange and turn green, then blue, as they climb.
+- **Brightness is traffic:** the more planes use a path, the brighter it glows.
+- **It starts empty.** The first flights appear after 10–15 minutes, a busy airport takes shape in an hour or two, and it keeps recording while other modules are on screen.
+- You choose the area (30 to 100 miles to each side) and how many days to keep. No key needed; it downloads roughly 100–200 MB a day while it's on.
 
 ---
 
