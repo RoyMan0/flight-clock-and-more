@@ -491,6 +491,18 @@ def _setup_loop(cfg, session: SetupSession, screen, forced: bool):
         session.networks = scan_networks() or session.networks
 
 
+def _close_on_exec():
+    """Let go of every open file and socket when os.execv replaces this process. Flask's server
+    marks its socket to be passed on, which kept port 8080 taken: the restarted clock's web
+    page couldn't start, and the address on the panel didn't open."""
+    os.environ.pop("WERKZEUG_SERVER_FD", None)
+    for fd in range(3, 1024):
+        try:
+            os.set_inheritable(fd, False)
+        except OSError:
+            pass                        # not open
+
+
 def run_setup_mode(cfg, args, forced: bool = False):
     """
     Full setup-mode flow.  Never returns: when it's over, os.execv's back into
@@ -561,4 +573,5 @@ def run_setup_mode(cfg, args, forced: bool = False):
     if "--skip-setup" not in new_argv:
         new_argv.append("--skip-setup")
     log.info(f"[setup] Restarting: {sys.executable} {' '.join(new_argv)}")
+    _close_on_exec()
     os.execv(sys.executable, [sys.executable] + new_argv)
