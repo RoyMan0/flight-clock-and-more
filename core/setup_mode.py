@@ -415,6 +415,7 @@ def qr_matrix(text: str) -> list[list[bool]] | None:
 # ------------------------------------------------------------------
 
 IDLE_SECONDS  = 300     # hotspot time without anyone using the wizard before the saved Wi-Fi is retried
+NEW_IDLE_SECONDS = 900  # the same for a clock that was never set up: give people time to unpack it
 GRACE_SECONDS = 25      # at startup, how long the saved Wi-Fi gets before the hotspot starts
 
 
@@ -429,12 +430,13 @@ class SetupSession:
         self.error = ""
         self.finished = threading.Event()
         self.last_used = time.monotonic()
+        self.idle_seconds = IDLE_SECONDS
 
     def touch(self):
         self.last_used = time.monotonic()
 
     def idle(self) -> bool:
-        return time.monotonic() - self.last_used > IDLE_SECONDS
+        return time.monotonic() - self.last_used > self.idle_seconds
 
 
 def _configured(cfg) -> bool:
@@ -485,6 +487,8 @@ def _setup_loop(cfg, session: SetupSession, screen, forced: bool):
     """Returns when the clock should start: it's online, or it was set up before and its
     Wi-Fi is only away (NetworkManager keeps trying that by itself)."""
     original = _active_wifi()[0]
+    if not forced and not _configured(cfg):
+        session.idle_seconds = NEW_IDLE_SECONDS
     if not forced and _saved_wifi():
         screen.show_message("Joining", "Wi-Fi...")
         if _wait_online(GRACE_SECONDS):
