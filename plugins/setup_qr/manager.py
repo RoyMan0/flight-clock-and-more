@@ -54,6 +54,8 @@ class SetupQRPlugin(BasePlugin):
             self._ssid, self._password
         )
 
+        self._message: tuple[str, ...] = ()     # shown instead of the QR code
+
         # Scroll state for fallback text mode
         self._scroll_x   = _TEXT_X
         self._last_scroll = time.monotonic()
@@ -75,10 +77,22 @@ class SetupQRPlugin(BasePlugin):
 
     # ------------------------------------------------------------------
 
+    def show_message(self, *lines: str):
+        """Up to three short lines instead of the QR code, which is only shown while the
+        hotspot is really up."""
+        self._message = lines
+
+    def show_qr(self):
+        self._message = ()
+
     def draw(self) -> bool:
         canvas = self.display_manager.canvas
         canvas.Clear()
 
+        message = self._message
+        if message:
+            self._draw_message(canvas, message)
+            return True
         if self._qr_matrix:
             self._draw_qr(canvas)
         self._draw_text(canvas)
@@ -96,6 +110,15 @@ class SetupQRPlugin(BasePlugin):
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
+
+    def _draw_message(self, canvas, lines):
+        if self._graphics is None:
+            return
+        g = self._graphics
+        y = 19 - 4 * (len(lines) - 1)
+        for i, line in enumerate(lines):
+            x = max(0, (64 - 4 * len(line)) // 2)
+            g.DrawText(canvas, self._font_small, x, y + 8 * i, g.Color(*(_WHITE if i else _YELLOW)), line)
 
     def _draw_qr(self, canvas):
         """Write QR pixels directly via SetPixel."""

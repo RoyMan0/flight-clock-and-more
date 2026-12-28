@@ -101,9 +101,9 @@ def main():
         if args.no_hardware:
             should_enter = forced = args.setup
         else:
-            from core.setup_mode import is_wifi_client_connected, setup_requested
+            from core.setup_mode import is_online, setup_requested
             explicitly = args.setup or setup_requested()
-            should_enter = explicitly or not is_wifi_client_connected()
+            should_enter = explicitly or not is_online()
             forced = explicitly
         if should_enter:
             from core.setup_mode import run_setup_mode

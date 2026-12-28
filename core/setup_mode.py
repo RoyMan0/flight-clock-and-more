@@ -35,49 +35,113 @@ _hotspot_connection_name = "Hotspot"
 # WiFi state helpers
 # ------------------------------------------------------------------
 
-def is_wifi_client_connected() -> bool:
-    """Return True only if connected in client (infra) mode, not AP/hotspot."""
+def _nmcli(*args, sudo: bool = False, timeout: float = 10) -> subprocess.CompletedProcess:
+    cmd = (["sudo"] if sudo else []) + ["nmcli", *args]
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+
+def _active_connections() -> list[tuple[str, str]]:
+    """(uuid, type) of the connections that are fully up, not still connecting."""
+    out = _nmcli("-t", "-f", "UUID,TYPE,STATE", "connection", "show", "--active").stdout
+    rows = [line.split(":") for line in out.splitlines()]
+    return [(r[0], r[1]) for r in rows if len(r) == 3 and r[2] == "activated"]
+
+
+def _active_wifi() -> tuple[str, str]:
+    """(uuid, "ap" or "client") of the active Wi-Fi connection, or ("", "").
+
+    The mode comes from the connection's own profile. `nmcli dev wifi` can't be used: it
+    listed our own hotspot as an ordinary network, so setup thought it had joined the home
+    Wi-Fi and switched the hotspot off seconds after starting it."""
     try:
-        result = subprocess.run(
-            ["nmcli", "-t", "-f", "ACTIVE,MODE", "dev", "wifi"],
-            capture_output=True, text=True, timeout=10,
-        )
-        for line in result.stdout.splitlines():
-            if line.startswith("yes:"):
-                if line[4:].strip().lower() == "infra":
-                    return True
-        return False
-    except Exception:
-        return False
-
-
-def is_wifi_connected() -> bool:
-    return is_wifi_client_connected()
-
-
-def get_current_wifi_ssid() -> str:
-    try:
-        result = subprocess.run(
-            ["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"],
-            capture_output=True, text=True, timeout=5,
-        )
-        for line in result.stdout.splitlines():
-            if line.startswith("yes:"):
-                return line[4:].replace("\\:", ":")
-    except Exception:
-        pass
-    return ""
-
-
-def reconnect_wifi(ssid: str):
-    if not ssid:
-        return
-    log.info(f"[setup] Reconnecting to '{ssid}'…")
-    try:
-        subprocess.run(["sudo", "nmcli", "con", "up", ssid],
-                       capture_output=True, timeout=20)
+        for uuid, kind in _active_connections():
+            if kind in ("802-11-wireless", "wifi"):
+                r = _nmcli("-g", "802-11-wireless.mode", "connection", "show", uuid)
+                if r.returncode == 0:
+                    return uuid, "ap" if r.stdout.strip() == "ap" else "client"
     except Exception as e:
-        log.warning(f"[setup] Reconnect failed: {e}")
+        log.warning(f"[setup] Couldn't read the Wi-Fi state: {e}")
+    return "", ""
+
+
+def is_wifi_client_connected() -> bool:
+    """True only when joined to a Wi-Fi network, never for our own hotspot."""
+    return _active_wifi()[1] == "client"
+
+
+def hotspot_active() -> bool:
+    return _active_wifi()[1] == "ap"
+
+
+def is_online() -> bool:
+    """On a network, so setup isn't needed: Wi-Fi, or an Ethernet cable."""
+    if is_wifi_client_connected():
+        return True
+    try:
+        return any(kind in ("802-3-ethernet", "ethernet") for _, kind in _active_connections())
+    except Exception:
+        return False
+
+
+def _saved_wifi() -> set[str]:
+    try:
+        out = _nmcli("-t", "-f", "UUID,TYPE", "connection", "show").stdout
+    except Exception:
+        return set()
+    rows = [line.split(":") for line in out.splitlines()]
+    return {r[0] for r in rows if len(r) == 2 and r[1] in ("802-11-wireless", "wifi")}
+
+
+def scan_networks() -> list[dict]:
+    """Networks in range, strongest first."""
+    try:
+        out = _nmcli("-t", "-f", "SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "--rescan", "yes",
+                     sudo=True, timeout=25).stdout
+    except Exception as e:
+        log.warning(f"[setup] Scan failed: {e}")
+        return []
+    found = {}
+    for line in out.splitlines():
+        parts = line.rsplit(":", 2)
+        if len(parts) != 3:
+            continue
+        ssid = parts[0].replace("\\:", ":").replace("\\\\", "\\")
+        signal = int(parts[1]) if parts[1].isdigit() else 0
+        if ssid and ssid != HOTSPOT_SSID and signal >= found.get(ssid, {}).get("signal", -1):
+            found[ssid] = {"ssid": ssid, "signal": signal, "security": parts[2], "current": False}
+    return sorted(found.values(), key=lambda n: n["signal"], reverse=True)
+
+
+def join_wifi(ssid: str, password: str) -> bool:
+    """Join a network. A profile left by a failed try is removed, or it would keep being tried."""
+    before = _saved_wifi()
+    for attempt in range(3):
+        scan_networks()                 # nmcli can only join a network it has just seen
+        cmd = ["--wait", "40", "dev", "wifi", "connect", ssid]
+        if password:
+            cmd += ["password", password]
+        try:
+            r = _nmcli(*cmd, "ifname", HOTSPOT_IFACE, sudo=True, timeout=50)
+            if r.returncode == 0 and _wait_online(10):
+                log.info("[setup] Joined the chosen Wi-Fi")
+                return True
+            log.warning(f"[setup] Joining Wi-Fi failed (try {attempt + 1}): {r.stderr.strip()}")
+        except subprocess.TimeoutExpired:
+            log.warning(f"[setup] Joining Wi-Fi timed out (try {attempt + 1})")
+        for uuid in _saved_wifi() - before:
+            _nmcli("connection", "delete", uuid, sudo=True)
+        time.sleep(3)
+    return False
+
+
+def _wait_online(seconds: float) -> bool:
+    deadline = time.monotonic() + seconds
+    while True:
+        if is_online():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(2)
 
 
 def setup_requested() -> bool:
@@ -189,6 +253,9 @@ def start_captive_portal() -> bool:
     Uses nft -f to load from a file, avoiding shell-quoting headaches.
     """
     rules = (
+        # Start from an empty table: the hotspot can be started more than once
+        f"table ip {_NFT_TABLE}\n"
+        f"delete table ip {_NFT_TABLE}\n"
         f"table ip {_NFT_TABLE} {{\n"
         f"    chain prerouting {{\n"
         f"        type nat hook prerouting priority -100;\n"
@@ -231,25 +298,28 @@ def stop_captive_portal():
 # Hotspot
 # ------------------------------------------------------------------
 
-def start_hotspot() -> bool:
-    log.info(f"[setup] Starting hotspot SSID={HOTSPOT_SSID}")
-    try:
-        result = subprocess.run(
-            ["sudo", "nmcli", "device", "wifi", "hotspot",
-             "ssid", HOTSPOT_SSID,
-             "password", HOTSPOT_PASSWORD,
-             "ifname", HOTSPOT_IFACE,
-             "con-name", _hotspot_connection_name],
-            capture_output=True, text=True, timeout=20,
-        )
-        if result.returncode != 0:
-            log.warning(f"[setup] nmcli hotspot failed: {result.stderr.strip()}")
-            return False
-        log.info(f"[setup] Hotspot active at {HOTSPOT_IP}")
-        return True
-    except Exception as e:
-        log.warning(f"[setup] Hotspot start error: {e}")
-        return False
+def start_hotspot(tries: int = 3) -> bool:
+    """Start the hotspot and check that it really is up."""
+    for attempt in range(1, tries + 1):
+        log.info(f"[setup] Starting hotspot SSID={HOTSPOT_SSID} (try {attempt})")
+        try:
+            _nmcli("radio", "wifi", "on", sudo=True)
+            _nmcli("connection", "delete", _hotspot_connection_name, sudo=True)   # a leftover one
+            r = _nmcli("device", "wifi", "hotspot", "ifname", HOTSPOT_IFACE,
+                       "con-name", _hotspot_connection_name, "ssid", HOTSPOT_SSID,
+                       "band", "bg",                    # 2.4 GHz: every phone can see it
+                       "password", HOTSPOT_PASSWORD, sudo=True, timeout=30)
+            if r.returncode == 0:
+                for _ in range(5):
+                    if hotspot_active():
+                        log.info(f"[setup] Hotspot active at {HOTSPOT_IP}")
+                        return True
+                    time.sleep(1)
+            log.warning(f"[setup] Hotspot didn't start: {r.stderr.strip() or 'not active'}")
+        except Exception as e:
+            log.warning(f"[setup] Hotspot start error: {e}")
+        time.sleep(3)
+    return False
 
 
 def stop_hotspot():
@@ -261,25 +331,6 @@ def stop_hotspot():
         )
     except Exception as e:
         log.warning(f"[setup] Hotspot stop error: {e}")
-
-
-# ------------------------------------------------------------------
-# Wait for connection
-# ------------------------------------------------------------------
-
-def wait_for_wifi_connected(
-    poll_interval: float = 4.0,
-    timeout: float = 600.0,
-    stop_event: threading.Event | None = None,
-) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if stop_event and stop_event.is_set():
-            return False
-        if is_wifi_client_connected():
-            return True
-        time.sleep(poll_interval)
-    return False
 
 
 # ------------------------------------------------------------------
@@ -313,68 +364,156 @@ def generate_wifi_qr_matrix(ssid: str, password: str) -> list[list[bool]] | None
 # Top-level orchestration
 # ------------------------------------------------------------------
 
+IDLE_SECONDS  = 300     # hotspot time without anyone using the wizard before the saved Wi-Fi is retried
+GRACE_SECONDS = 25      # at startup, how long the saved Wi-Fi gets before the hotspot starts
+
+
+class SetupSession:
+    """What the wizard (web thread) and the setup loop share. The chosen Wi-Fi is only joined
+    after Save & Start: the one radio can't keep the hotspot up meanwhile, so joining earlier
+    would cut the phone off in the middle of the wizard."""
+
+    def __init__(self):
+        self.networks: list[dict] = []      # scanned before the hotspot started
+        self.pending: tuple[str, str] | None = None
+        self.error = ""
+        self.finished = threading.Event()
+        self.last_used = time.monotonic()
+
+    def touch(self):
+        self.last_used = time.monotonic()
+
+    def idle(self) -> bool:
+        return time.monotonic() - self.last_used > IDLE_SECONDS
+
+
+def _configured(cfg) -> bool:
+    """Set up before: it has a home location."""
+    home = (cfg.get("location") or {}).get("location_home") or []
+    try:
+        return any(float(v or 0) for v in home)
+    except (TypeError, ValueError):
+        return False
+
+
+def _serve_hotspot(session: SetupSession) -> str:
+    """Wait while the hotspot is up: "finished", "idle", "online" or "dropped"."""
+    session.touch()
+    missing = 0
+    while True:
+        if session.finished.wait(timeout=4):
+            time.sleep(2)                   # let the phone receive the last page
+            return "finished"
+        if session.idle():
+            return "idle"
+        mode = _active_wifi()[1]
+        if mode == "client":
+            return "online"
+        missing = 0 if mode == "ap" else missing + 1
+        if missing >= 3:
+            return "dropped"
+
+
+def _setup_loop(cfg, session: SetupSession, screen, forced: bool):
+    """Returns when the clock should start: it's online, or it was set up before and its
+    Wi-Fi is only away (NetworkManager keeps trying that by itself)."""
+    original = _active_wifi()[0]
+    if not forced and _saved_wifi():
+        screen.show_message("Joining", "Wi-Fi...")
+        if _wait_online(GRACE_SECONDS):
+            return
+
+    screen.show_message("Starting", "setup...")
+    session.networks = scan_networks()
+    while True:
+        if start_hotspot():
+            time.sleep(3)                   # NM finishes its own firewall rules first
+            start_captive_portal()
+            screen.show_qr()
+            log.info(f"[setup] Setup wizard at http://{HOTSPOT_IP}:8080/setup")
+            outcome = _serve_hotspot(session)
+        else:
+            screen.show_message("No hotspot", "Retrying")
+            outcome = "failed"
+        log.info(f"[setup] Hotspot phase over: {outcome}")
+        if outcome == "dropped":
+            continue
+
+        screen.show_message("Joining", "Wi-Fi...")
+        stop_captive_portal()
+        stop_hotspot()
+        time.sleep(2)
+
+        if outcome == "finished":
+            session.finished.clear()
+            if session.pending:
+                ssid, password = session.pending
+                session.pending = None
+                if join_wifi(ssid, password):
+                    from core.address_card import mark_just_set_up
+                    mark_just_set_up()      # the clock shows its address for a minute
+                    return
+                session.error = f"Couldn't join {ssid}. Check the password and try again."
+                screen.show_message("Can't join", "Check the", "password")
+                time.sleep(8)
+                session.networks = scan_networks() or session.networks
+                continue
+
+        if original:
+            try:
+                _nmcli("connection", "up", original, sudo=True, timeout=45)
+            except Exception as e:
+                log.warning(f"[setup] Reconnect failed: {e}")
+        if _wait_online(45):
+            return
+        if _configured(cfg) and not session.error:
+            log.info("[setup] Set up before: starting the clock without Wi-Fi")
+            return
+        session.networks = scan_networks() or session.networks
+
+
 def run_setup_mode(cfg, args, forced: bool = False):
     """
-    Full setup-mode flow.  Never returns normally — either killed by
-    systemctl restart (from wizard) or os.execv with --skip-setup.
+    Full setup-mode flow.  Never returns: when it's over, os.execv's back into
+    main.py with --skip-setup.
     """
-    import os as _os
     import sys
     from core.display_manager import DisplayManager
 
     clear_setup_flag()
+    hardware = not args.no_hardware
 
-    original_ssid = get_current_wifi_ssid() if not args.no_hardware else ""
-
-    if args.no_hardware:
-        log.info("[setup] No-hardware mode — skipping network operations")
-    else:
-        # Start hotspot FIRST — NM rewrites iptables when it creates the AP,
-        # which would wipe any rules we add beforehand.
-        hotspot_ok = start_hotspot()
-        if not hotspot_ok:
-            log.warning("[setup] Hotspot failed — continuing without AP")
-        # Give NM a moment to finish its own iptables setup, then add ours.
-        time.sleep(3)
-        start_captive_portal()
-
-    stop_display = threading.Event()
-
-    # Start DNS spoof server immediately after captive portal rules — before
-    # display init so queries from early-connecting clients are handled.
-    if not args.no_hardware:
-        dns_thread = threading.Thread(
-            target=run_dns_spoof, args=(stop_display,),
-            daemon=True, name="setup-dns",
-        )
-        dns_thread.start()
-        time.sleep(0.2)  # give socket time to bind before display init
-
-    display_cfg = cfg.get("display") or {}
-    display = DisplayManager(display_cfg, software_mode=args.no_hardware)
-    log.info(f"[setup] Display initialised ({'software' if args.no_hardware else 'hardware'} mode)")
+    display = DisplayManager(cfg.get("display") or {}, software_mode=args.no_hardware)
+    log.info(f"[setup] Display initialised ({'hardware' if hardware else 'software'} mode)")
 
     from plugins.setup_qr.manager import SetupQRPlugin
-    qr_plugin = SetupQRPlugin(display, {}, {})
+    screen = SetupQRPlugin(display, {}, {})
+    if hardware:
+        screen.show_message("Starting", "setup...")
+
+    stop = threading.Event()
 
     def _display_loop():
-        while not stop_display.is_set():
-            qr_plugin.draw()
+        while not stop.is_set():
+            screen.draw()
             display.swap()
             time.sleep(0.1)
 
-    display_thread = threading.Thread(
-        target=_display_loop, daemon=True, name="setup-display"
-    )
+    display_thread = threading.Thread(target=_display_loop, daemon=True, name="setup-display")
     display_thread.start()
 
+    if hardware:
+        threading.Thread(target=run_dns_spoof, args=(stop,), daemon=True, name="setup-dns").start()
+
     from web.app import create_app
-    from web.blueprints.setup import set_stop_event
-    set_stop_event(stop_display)
+    from web.blueprints import setup as wizard
+    session = SetupSession() if hardware else None
+    wizard.set_stop_event(stop)
+    wizard.set_session(session)
 
     app = create_app(cfg, display, None, setup_mode=True)
     web_cfg = cfg.get("web") or {}
-    web_thread = threading.Thread(
+    threading.Thread(
         target=lambda: app.run(
             host=web_cfg.get("host", "0.0.0.0"),
             port=web_cfg.get("port", 8080),
@@ -383,34 +522,24 @@ def run_setup_mode(cfg, args, forced: bool = False):
         ),
         daemon=True,
         name="setup-web",
-    )
-    web_thread.start()
-    log.info(f"[setup] Setup wizard at http://{HOTSPOT_IP}:8080/setup")
+    ).start()
 
-    if forced and not args.no_hardware:
-        log.info("[setup] Forced setup — waiting for wizard completion")
-        stop_display.wait(timeout=600)
+    if hardware:
+        _setup_loop(cfg, session, screen, forced)
     else:
-        log.info("[setup] Waiting for WiFi client connection…")
-        wait_for_wifi_connected(stop_event=stop_display)
+        log.info("[setup] No-hardware mode — skipping network operations")
+        stop.wait(timeout=600)
 
-    stop_display.set()
+    stop.set()
     display_thread.join(timeout=2)
-
-    if not args.no_hardware:
-        stop_captive_portal()
-        stop_hotspot()
-        time.sleep(2)
-        reconnect_wifi(original_ssid)
-
     display.clear()
 
-    if args.no_hardware:
+    if not hardware:
         log.info("[setup] Setup mode complete (no-hardware) — exiting")
         sys.exit(0)
 
-    new_argv = [a for a in sys.argv if a not in ("--setup",)]
+    new_argv = [a for a in sys.argv if a != "--setup"]
     if "--skip-setup" not in new_argv:
         new_argv.append("--skip-setup")
     log.info(f"[setup] Restarting: {sys.executable} {' '.join(new_argv)}")
-    _os.execv(sys.executable, [sys.executable] + new_argv)
+    os.execv(sys.executable, [sys.executable] + new_argv)

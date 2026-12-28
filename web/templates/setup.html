@@ -251,7 +251,7 @@
 
     <div id="wifi-status" class="status-pill"></div>
 
-    <button class="scan-btn" onclick="scanNetworks()">
+    <button class="scan-btn" onclick="scanNetworks(true)">
       <span id="scan-icon">⟳</span> Scan for networks
     </button>
 
@@ -272,7 +272,7 @@
 
     <div style="margin-top:16px; text-align:center;">
       <button class="btn btn-ghost" onclick="skipWifi()" style="margin:0 auto; max-width:200px;">
-        Skip (already connected)
+        Skip
       </button>
     </div>
   </section>
@@ -552,6 +552,7 @@
           and <strong>bookmark it</strong> (or <em>Add to Home Screen</em>). That's where all the settings are.</li>
     </ol>
     <p style="font-size:13px; color:var(--muted);">On an iPhone, iPad or Mac, <strong id="local-url"></strong> usually works too.
+       If the QR code comes back, the clock couldn't join: join FltClk again and re-enter your Wi-Fi password.
        The page only works on your home network. The clock shows its address again every time it starts.</p>
   </div>
 </div>
@@ -593,11 +594,11 @@ function nextStep() { showStep(currentStep + 1); }
 function prevStep() { showStep(currentStep - 1); }
 
 // ── WiFi ─────────────────────────────────────────────────────────
-async function scanNetworks() {
+async function scanNetworks(rescan) {
   const icon = document.getElementById('scan-icon');
   icon.innerHTML = '<span class="spinner"></span>';
   try {
-    const r = await fetch('/setup/networks');
+    const r = await fetch('/setup/networks' + (rescan ? '?rescan=1' : ''));
     const d = await r.json();
     renderNetworks(d.networks || [], d.current || '');
     if (d.current) {
@@ -620,7 +621,7 @@ function renderNetworks(nets, current) {
     const bars = n.signal > 70 ? '▂▄▆█' : n.signal > 40 ? '▂▄▆░' : n.signal > 15 ? '▂▄░░' : '▂░░░';
     const lock = n.security ? '🔒' : '';
     const curr = n.ssid === current ? ' selected' : '';
-    return `<div class="wifi-item${curr}" onclick="selectNetwork('${esc(n.ssid)}', ${!!n.security})">
+    return `<div class="wifi-item${curr}" data-ssid="${esc(n.ssid)}" onclick="selectNetwork(this.dataset.ssid, ${!!n.security})">
       <span class="ssid">${esc(n.ssid)}</span>
       <span class="sig">${bars} ${n.signal}%</span>
       <span class="lock">${lock}</span>
@@ -654,14 +655,23 @@ async function connectWifi() {
   btn.disabled = true;
   showStatus('connecting', '⟳ Connecting to ' + selectedSSID + '…');
   try {
-    await fetch('/setup/connect', {
+    const res = await fetch('/setup/connect', {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify({ssid: selectedSSID, password: pw}),
     });
+    const d = await res.json();
+    if (!d.ok) throw new Error(d.error);
+    if (d.deferred) {                   // on the hotspot: the clock joins after Save & Start
+      wifiConnected = true;
+      showStatus('connected', '✓ The clock will join ' + selectedSSID + ' when you finish');
+      btn.textContent = 'Connect'; btn.disabled = false;
+      setTimeout(() => nextStep(), 1500);
+      return;
+    }
     pollConnectionStatus();
   } catch(e) {
-    showStatus('error', 'Connection failed');
+    showStatus('error', e.message || 'Connection failed');
     btn.textContent = 'Connect'; btn.disabled = false;
   }
 }
@@ -888,11 +898,20 @@ async function useMacLocation() {
 buildDots();
 // Auto-check if already connected when page loads
 if (!DESKTOP) fetch('/setup/status').then(r => r.json()).then(d => {
+  if (d.error) showStatus('error', d.error);
   if (d.connected) {
     wifiConnected = true;
     showStatus('connected', '✓ Already connected: ' + (d.ssid || ''));
   }
 }).catch(() => {});
+if (!DESKTOP) {
+  scanNetworks(false);
+  setInterval(() => fetch('/setup/ping').catch(() => {}), 30000);   // keeps the hotspot up
+}
+if (window.location.hostname === HOTSPOT_IP) {
+  document.getElementById('addr-status').textContent =
+    "The clock isn't online yet, so it can't look up addresses. Enter coordinates, or leave this for now and use Find Home Address on the settings page afterwards.";
+}
 </script>
 </body>
 </html>

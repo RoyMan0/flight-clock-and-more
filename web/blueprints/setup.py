@@ -96,6 +96,27 @@ def set_stop_event(event: threading.Event):
     _stop_event = event
 
 
+# The hotspot's setup_mode.SetupSession on the Pi; None in the desktop app and --no-hardware
+_session = None
+
+
+def set_session(session):
+    global _session
+    _session = session
+
+
+@setup_bp.before_request
+def _note_activity():
+    # Keeps the hotspot up while someone is using the wizard (the page also pings)
+    if _session and request.path.startswith("/setup"):
+        _session.touch()
+
+
+@setup_bp.get("/setup/ping")
+def setup_ping():
+    return jsonify({"ok": True})
+
+
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
@@ -188,6 +209,12 @@ def setup_page():
 
 @setup_bp.get("/setup/networks")
 def setup_networks():
+    if _session:
+        # Scanning can knock phones off the hotspot, so show the list from before it started
+        if request.args.get("rescan") or not _session.networks:
+            from core.setup_mode import scan_networks
+            _session.networks = scan_networks() or _session.networks
+        return jsonify({"ok": True, "networks": _session.networks, "current": ""})
     try:
         subprocess.run(["sudo", "nmcli", "dev", "wifi", "rescan"],
                        capture_output=True, timeout=8)
@@ -236,9 +263,16 @@ def setup_networks():
 def setup_connect():
     data = request.get_json(force=True)
     ssid = data.get("ssid", "").strip()
-    password = data.get("password", "").strip()
+    password = data.get("password", "")
     if not ssid:
         return jsonify({"ok": False, "error": "SSID required"}), 400
+
+    if _session:                        # joined after Save & Start: it ends the hotspot
+        if password and not 8 <= len(password) <= 64:
+            return jsonify({"ok": False, "error": "Wi-Fi passwords have at least 8 characters"}), 400
+        _session.pending = (ssid, password)
+        _session.error = ""
+        return jsonify({"ok": True, "deferred": True})
 
     def _connect():
         cmd = ["sudo", "nmcli", "dev", "wifi", "connect", ssid]
@@ -252,12 +286,14 @@ def setup_connect():
 
 @setup_bp.get("/setup/status")
 def setup_status():
+    if _session:
+        return jsonify({"ok": True, "connected": False, "ssid": "", "error": _session.error})
     try:
         result = subprocess.run(
             ["nmcli", "-t", "-f", "STATE", "general"],
             capture_output=True, text=True, timeout=10,
         )
-        connected = "connected" in result.stdout.lower()
+        connected = result.stdout.strip().lower().startswith("connected")
         ssid = ""
         if connected:
             active = subprocess.run(
@@ -412,6 +448,10 @@ def setup_geocode():
 
 @setup_bp.post("/setup/finish")
 def setup_finish():
+    if _session:                        # setup_mode leaves the hotspot, joins the Wi-Fi and restarts
+        _session.finished.set()
+        return jsonify({"ok": True})
+
     # Signal display loop to stop
     if _stop_event:
         _stop_event.set()
