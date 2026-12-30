@@ -540,6 +540,12 @@ def play_espn_sound():
 # Flight logging helpers (unchanged logic from original)
 # ------------------------------------------------------------------
 
+def _emails_on() -> bool:
+    """Flight emails go out: never from the desktop app, and on the Pi only with an Alert Email.
+    The maps are uploaded just for the link in the email, so without one they stay here."""
+    return not DESKTOP and bool((email_alerts.EMAIL or "").strip())
+
+
 def log_flight_data(entry: dict, max_closest: int):
     try:
         entry["timestamp"] = email_alerts.get_timestamp()
@@ -572,7 +578,7 @@ def log_flight_data(entry: dict, max_closest: int):
         if notify:
             url = None
             html = map_generator.generate_closest_map(top_n, filename="closest.html") if _MAP_ENABLED else None
-            if DESKTOP:                 # the app sends no emails, so there's no map to upload for one
+            if not _emails_on():
                 return
             if html:
                 url  = upload_helper.upload_map_to_server(html)
@@ -625,7 +631,7 @@ def log_farthest_flight(entry: dict, max_farthest: int):
 
         if notify or updated:
             html = map_generator.generate_farthest_map(lst, filename="farthest.html") if _MAP_ENABLED else None
-        if notify and not DESKTOP:      # the app sends no emails
+        if notify and _emails_on():
             url  = upload_helper.upload_map_to_server(html) if _MAP_ENABLED and html else None
             rank = next(i for i, f in enumerate(lst) if f["_airport"] == airport) + 1
             cs   = entry.get("callsign", "UNKNOWN")
