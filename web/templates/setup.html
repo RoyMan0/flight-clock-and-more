@@ -395,12 +395,14 @@
                  value="{{ ft_min_altitude }}"
                  placeholder="8000">
         </div>
+        {% if not desktop %}
         <div class="field">
           <label>Flight alert email</label>
           <input type="email" id="loc-email"
                  value="{{ flights_email }}"
                  placeholder="blank = no emails">
         </div>
+        {% endif %}
       </div>
     </div>
 
@@ -732,7 +734,7 @@ function buildReview() {
   const radius  = document.getElementById('loc-radius').value || '30';
   const airport = document.getElementById('loc-airport').value.trim().toUpperCase() || '—';
   const minalt  = document.getElementById('loc-minalt').value || '8000';
-  const femail  = document.getElementById('loc-email').value.trim();
+  const femail  = document.getElementById('loc-email')?.value.trim();      // Pi only
 
   const tmKey = document.getElementById('key-tomorrow').value;
   const alKey = document.getElementById('key-airlabs').value;
@@ -752,7 +754,7 @@ function buildReview() {
   document.getElementById('review-card').innerHTML = `
     <b>Location:</b> ${lat}, ${lon} · ${units} · ${clock} · ${tz}<br>
     <b>Flight radius:</b> ${radius} nm · <b>Home airport:</b> ${airport} · <b>Min altitude:</b> ${minalt} ft<br>
-    <b>Alert email:</b> ${femail || '— none'}<br>
+    ${DESKTOP ? '' : `<b>Alert email:</b> ${femail || '— none'}<br>`}
     <b>Weather API:</b> ${tmKey ? '✓ Set' : '— not set'}<br>
     <b>AirLabs API:</b> ${alKey ? '✓ Set' : '— not set'}<br>
     <b>FlightAware API:</b> ${faKey ? '✓ Set' : '— not set'}<br>
@@ -784,7 +786,7 @@ async function saveAndFinish() {
       search_radius_nm: parseInt(document.getElementById('loc-radius').value) || 3,
       journey_code:     document.getElementById('loc-airport').value.trim().toUpperCase(),
       min_altitude:     parseInt(document.getElementById('loc-minalt').value) || 8000,
-      flight_email:     document.getElementById('loc-email').value.trim(),
+      flight_email:     document.getElementById('loc-email')?.value.trim() || '',
     },
     secrets: {
       tomorrow_api_key: document.getElementById('key-tomorrow').value.trim(),

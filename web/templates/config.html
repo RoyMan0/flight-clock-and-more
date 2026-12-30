@@ -596,6 +596,7 @@
             <div class="col-12 border-top border-secondary pt-3 mt-1">
               <h6 class="text-muted mb-2">Flight Logging</h6>
             </div>
+            {% if not desktop %}
             <div class="col-md-6">
               <label class="form-label">Alert Email</label>
               <input type="email" class="form-control bg-dark text-light border-secondary"
@@ -607,9 +608,9 @@
                 <label class="form-check-label small" for="emailUpdates">Email me about updates</label>
               </div>
               <div class="form-text">Flight alerts go here too. When a new version of Flight Clock is out,
-                you get one email{% if not desktop %} and the settings pages show an Update now banner{% else %};
-                the settings pages and the ✈ menu show it as well{% endif %}.</div>
+                you get one email and the settings pages show an Update now banner.</div>
             </div>
+            {% endif %}
             <div class="col-md-3">
               <label class="form-label">Max Closest Logged</label>
               <input type="number" class="form-control bg-dark text-light border-secondary"

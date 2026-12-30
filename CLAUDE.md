@@ -92,7 +92,7 @@ About once a day (first check 90 s after start; `main.py` on the Pi, the shells'
 
 When one is found:
 - every page built on `base.html` shows a banner (`update_status` from the context processor): **Update now** on the Pi (confirm → `/api/system/update`), **Download** in the app (`/api/desktop/open/update`). **Later** hides it for the browser session.
-- **one email** to the Alert Email (`flights.email`) unless `flights.email_updates` is false (the switch under that field; a missing key means on), sent through `email_alerts._send(receiver=…)`. The Pi emails once when updates appear and again only after they've been installed (it pulls every commit, so per-commit emails would be spam); the app emails once per version. What was notified is kept in `DATA_ROOT/data/update_check.json`, so restarts don't repeat it.
+- **one email, Pi only,** to the Alert Email (`flights.email`) unless `flights.email_updates` is false (the switch under that field; a missing key means on), sent through `email_alerts._send(receiver=…)`. The Pi emails once when updates appear and again only after they've been installed (it pulls every commit, so per-commit emails would be spam). **The desktop app sends no update or flight emails** (and uploads no maps for them): every copy would share one Gmail account's 500-a-day limit. Gate anything new that emails with `DESKTOP`; only the Feedback form still sends there. What was notified is kept in `DATA_ROOT/data/update_check.json`, so restarts don't repeat it.
 
 ### Plugin System (`core/plugin_manager.py`)
 

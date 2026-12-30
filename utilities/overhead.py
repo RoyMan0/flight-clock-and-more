@@ -65,7 +65,7 @@ SKIP_ADSBDB_PREFIXES = {
 }
 
 from utilities import unknowns
-from utilities.paths import APP_ROOT, DATA_ROOT
+from utilities.paths import APP_ROOT, DATA_ROOT, DESKTOP
 
 BASE_DIR          = DATA_ROOT        # everything below is written at runtime
 LOG_FILE          = os.path.join(BASE_DIR, "close.txt")
@@ -571,8 +571,10 @@ def log_flight_data(entry: dict, max_closest: int):
 
         if notify:
             url = None
-            if _MAP_ENABLED:
-                html = map_generator.generate_closest_map(top_n, filename="closest.html")
+            html = map_generator.generate_closest_map(top_n, filename="closest.html") if _MAP_ENABLED else None
+            if DESKTOP:                 # the app sends no emails, so there's no map to upload for one
+                return
+            if html:
                 url  = upload_helper.upload_map_to_server(html)
             subject = f"New {ordinal(rank)} Closest Flight - {entry.get('callsign', 'Unknown')}"
             email_alerts.send_flight_summary(subject, entry, map_url=url)
@@ -623,7 +625,7 @@ def log_farthest_flight(entry: dict, max_farthest: int):
 
         if notify or updated:
             html = map_generator.generate_farthest_map(lst, filename="farthest.html") if _MAP_ENABLED else None
-        if notify:
+        if notify and not DESKTOP:      # the app sends no emails
             url  = upload_helper.upload_map_to_server(html) if _MAP_ENABLED and html else None
             rank = next(i for i, f in enumerate(lst) if f["_airport"] == airport) + 1
             cs   = entry.get("callsign", "UNKNOWN")

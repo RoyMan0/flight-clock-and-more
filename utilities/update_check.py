@@ -1,7 +1,7 @@
 """
 Checks for a newer Flight Clock about once a day and tells the person:
   - a banner on every settings page (base.html, through web/app.py's context processor)
-  - one email per update, to the Alert Email (flights.email), unless flights.email_updates is off
+  - Pi only: one email per update, to the Alert Email (flights.email), unless flights.email_updates is off
   - on the Mac/PC app, the shell's own notice too (the on_new callback)
 
 What "newer" means depends on where it runs:
@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 
 FIRST_CHECK_SECS = 90             # after startup: the network is up, and it doesn't slow the start
 CHECK_EVERY_SECS = 24 * 3600
-STATE_FILE = os.path.join(DATA_ROOT, "data", "update_check.json")   # only what's been emailed
+STATE_FILE = os.path.join(DATA_ROOT, "data", "update_check.json")   # the update already announced
 
 _checker = None                   # desktop: fn() -> {"version", "url"} | None (raises on failure)
 _on_new = None                    # desktop: fn(info), called once per newly found update
@@ -124,7 +124,8 @@ def _save_state(state):
 
 
 def _notify(info):
-    """Once per update: the app's own notice, and an email if there's an address. The Pi pulls
+    """Once per update: the app's own notice, or on the Pi an email if there's an address (the app
+    sends none: every copy would share one Gmail account's daily limit). The Pi pulls
     every commit, so it emails once when updates appear and not again until they're installed
     (key = "pi"), rather than once per commit."""
     state = _load_state()
@@ -138,6 +139,8 @@ def _notify(info):
             _on_new(info)
         except Exception:
             log.exception("[updates] app notice failed")
+    if DESKTOP:
+        return
     threading.Thread(target=_email, args=(info,), daemon=True, name="update-email").start()
 
 
@@ -157,15 +160,6 @@ def _email(info):
 
 
 def _message(info):
-    if info["kind"] == "app":
-        from utilities.paths import DESKTOP_OS
-        pc = "PC" if DESKTOP_OS == "windows" else "Mac"
-        return (f"Flight Clock {info['version']} is available",
-                f"A new version of Flight Clock for your {pc} is out: {info['version']}.\n\n"
-                f"Download it here:\n{info['url']}\n\n"
-                f"Install it over the old one; your settings are kept.\n\n"
-                f"(You're getting this because an Alert Email is set in Flight Clock's settings. "
-                f"Turn off \"Email me about updates\" there to stop these.)")
     host = socket.gethostname()
     try:
         from core.address_card import local_ip
