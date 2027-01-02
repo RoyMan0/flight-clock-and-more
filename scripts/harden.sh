@@ -11,6 +11,8 @@
 #   2. Hardware watchdog: the Pi reboots itself if it hangs for 15 seconds
 #   3. Logs survive a reboot (at most 50 MB), so a crash can be looked into afterwards
 #   4. The clock is always started again if it stops
+#   5. On a 4-core Pi, one core is kept for the LED panel, which stops most flicker
+#      (undo: take isolcpus=3 out of cmdline.txt and reboot)
 #
 # Based on setup/harden.sh from c0wsaysmoo/plane-tracker-rgb-pi.
 set -euo pipefail
@@ -115,7 +117,30 @@ else
     say "No service called ${SERVICE_NAME} — skipped."
 fi
 
-# ── 5. Wi-Fi watchdog (optional) ──────────────────────────────────
+# ── 5. A processor core just for the panel ───────────────────────
+# The LED library refreshes the panel from core 3; anything else running there shows as flicker.
+step "Processor core for the panel"
+CMDLINE="${CMDLINE:-/boot/firmware/cmdline.txt}"
+[[ -f "$CMDLINE" ]] || CMDLINE=/boot/cmdline.txt                     # before Bookworm
+if [[ "$(getconf _NPROCESSORS_CONF)" != 4 ]]; then
+    say "This Pi doesn't have 4 cores — skipped."
+elif grep -q 'isolcpus=' "$CMDLINE" 2>/dev/null; then
+    say "Already set."
+elif [[ "$(grep -c . "$CMDLINE" 2>/dev/null)" != 1 ]] || ! grep -q 'root=' "$CMDLINE"; then
+    say "$CMDLINE doesn't look as expected — left alone."
+else
+    # The Pi can't boot without this file: write it in full next to the old one, then swap
+    line=$(grep . "$CMDLINE" | tr -d '\r' | sed 's/[[:space:]]*$//')
+    if cp "$CMDLINE" "$CMDLINE.bak" && printf '%s isolcpus=3\n' "$line" > "$CMDLINE.new" \
+            && sync && mv "$CMDLINE.new" "$CMDLINE" && sync; then
+        say "On after the next reboot."
+    else
+        rm -f "$CMDLINE.new"
+        say "Couldn't change $CMDLINE — left alone."
+    fi
+fi
+
+# ── 6. Wi-Fi watchdog (optional) ──────────────────────────────────
 BIN=/usr/local/sbin/flightclock-netwatch
 UNIT=/etc/systemd/system/flightclock-netwatch
 if [[ $WIFI_WATCHDOG == on ]]; then

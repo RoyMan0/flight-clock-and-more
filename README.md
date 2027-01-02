@@ -188,19 +188,19 @@ Planes overhead are found free (adsb.fi, with adsb.lol, Flightradar24 and OpenSk
 - **Settings:** `http://<your clock's IP>:8080/config` (see [Finding your clock's web page](#finding-your-clocks-web-page)). Every module has a **Test** button that shows exactly what the panel will display.
 - **Display page:** show any module now, or play the maze.
 - **Updates:** **Check for Updates** on the dashboard pulls the latest version and restarts the clock.
-- **Panel looks wrong?** Config → System Settings has the panel options: LED Pixel Order (swapped colours), GPIO Slowdown (flicker), and HAT PWM Mode if you soldered the bridge.
+- **Panel looks wrong?** Config → System Settings has the panel options: LED Pixel Order (swapped colours), GPIO Slowdown (flicker), and HAT PWM Mode if you soldered the bridge. If it still flickers, run the [stability settings](#stability-settings-for-a-pi-thats-already-set-up) once.
 - **Logs:** `journalctl -u its-a-plane -f` over SSH.
 
 ### Stability settings for a Pi that's already set up
 
-New installs get these automatically. If your clock was installed before December 2026, press **Check for Updates** on the dashboard, then run this once over SSH and reboot:
+New installs get these automatically. If your clock was installed before January 2027, press **Check for Updates** on the dashboard, then run this once over SSH and reboot:
 
 ```bash
 sudo bash ~/its-a-plane-python/scripts/harden.sh
 sudo reboot
 ```
 
-It moves the swap space from the SD card into compressed memory (the usual cause of a Pi 3 freezing), turns on the Pi's hardware watchdog so it reboots itself if it hangs, keeps the logs across reboots, and always restarts the clock if it stops. You can run it again at any time.
+It moves the swap space from the SD card into compressed memory (the usual cause of a Pi 3 freezing), turns on the Pi's hardware watchdog so it reboots itself if it hangs, keeps the logs across reboots, always restarts the clock if it stops, and keeps one processor core free for the panel on a 4-core Pi, which greatly reduces flicker. You can run it again at any time.
 
 **Wi-Fi keeps dropping?** Add `--wifi-watchdog`: it restarts the Wi-Fi after about 6 minutes offline, and the Pi after about 12 (at most every 6 hours). `--no-wifi-watchdog` takes it off again.
 

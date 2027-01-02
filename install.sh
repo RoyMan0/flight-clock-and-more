@@ -721,6 +721,8 @@ PI_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || echo "your-pi-ip")
 echo
 echo -e "${GREEN}${BOLD}Installation complete!${RESET}"
 echo
+echo -e "  ${BOLD}Reboot once to finish (reduces panel flicker):  sudo reboot${RESET}"
+echo
 echo    "  Restart:       sudo systemctl restart ${SERVICE_NAME}"
 echo    "  Status/logs:   journalctl -u ${SERVICE_NAME} -f"
 echo    "  Web dashboard: http://${PI_IP}:8080"
