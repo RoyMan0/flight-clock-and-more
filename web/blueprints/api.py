@@ -1916,7 +1916,8 @@ def check_updates():
     info = update_check.check_now()
     if info.get("error"):
         return jsonify({"ok": False, "has_updates": False, "error": info["error"]}), 500
-    return jsonify({"ok": True, "has_updates": bool(info.get("available")), "count": info.get("count", 0)})
+    return jsonify({"ok": True, "has_updates": bool(info.get("available")), "count": info.get("count", 0),
+                    "changes": info.get("changes") or []})
 
 
 def _requirements_hash():

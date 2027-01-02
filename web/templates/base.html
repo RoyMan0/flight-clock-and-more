@@ -98,6 +98,15 @@
     <span class="flex-grow-1" style="min-width:0" id="fc-update-text">
       {% if desktop %}Flight Clock <strong>{{ update_status.version }}</strong> is available. Please update: your settings are kept.
       {% else %}A Flight Clock update is ready ({{ update_status.count }} change{{ '' if update_status.count == 1 else 's' }}). Please update: it takes a minute and the clock restarts by itself.{% endif %}
+      {% if update_status.changes %}
+      <details class="small mt-1">
+        <summary>What's new</summary>
+        <ul class="mb-1 mt-1 ps-3">
+          {% for c in update_status.changes %}<li>{{ c }}</li>{% endfor %}
+          {% if update_status.count and update_status.count > update_status.changes|length %}<li>…and {{ update_status.count - update_status.changes|length }} more</li>{% endif %}
+        </ul>
+      </details>
+      {% endif %}
     </span>
     <button class="btn btn-sm btn-success flex-shrink-0" id="fc-update-go">
       {% if desktop %}<i class="bi bi-download me-1"></i>Download{% else %}<i class="bi bi-arrow-repeat me-1"></i>Update now{% endif %}</button>

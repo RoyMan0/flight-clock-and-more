@@ -8,7 +8,7 @@ What "newer" means depends on where it runs:
   - Pi: commits on GitHub that this clone doesn't have yet (git fetch); updating is the
     Update button (POST /api/system/update).
   - Desktop app: the app registers a checker (set_checker) that reads its GitHub releases
-    and returns {"version", "url"}; updating means downloading the new installer.
+    and returns {"version", "url", "changes"}; updating means downloading the new installer.
 
 Never raises into the caller and never touches the display path.
 """
@@ -43,7 +43,8 @@ def set_checker(fn, on_new=None):
 
 
 def status() -> dict:
-    """The last result: {"available": bool, "kind": "pi"|"app", "count", "version", "url", "checked_at"}."""
+    """The last result: {"available": bool, "kind": "pi"|"app", "count", "version", "url",
+    "changes" (what's new, a list of plain lines), "checked_at"}."""
     return dict(_status)
 
 
@@ -71,7 +72,7 @@ def _check_app():
     if not found:
         return {"available": False, "kind": "app"}
     return {"available": True, "kind": "app", "version": found["version"], "url": found["url"],
-            "key": found["version"]}
+            "changes": found.get("changes") or [], "key": found["version"]}
 
 
 def check_now() -> dict:

@@ -292,7 +292,10 @@ function dashboard() {
         const n = check.count;
         this.sysActionMsg = '';
         this.sysActionPending = false;
-        const go = confirm(`${n} update${n !== 1 ? 's' : ''} available. Install and restart the app?`);
+        const news = check.changes || [], more = n - news.length;
+        const list = news.length
+          ? `What's new:\n${news.map(c => '• ' + c).join('\n')}${more > 0 ? `\n…and ${more} more` : ''}\n\n` : '';
+        const go = confirm(`${n} update${n !== 1 ? 's' : ''} available.\n\n${list}Install and restart the app?`);
         if (!go) return;
         this.sysActionPending = true;
         this.sysActionMsg = 'Installing updates…';
